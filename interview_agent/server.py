@@ -118,7 +118,9 @@ def _record_view(raw: Path, name: str, meta: dict | None = None) -> dict:
     started = meta.get("started_at")
     if not started:
         try:
-            started = datetime.fromtimestamp((raw / name).stat().st_mtime).astimezone().isoformat(timespec="seconds")
+            files = [p for p in raw.glob(f"{name}.*.wav") if p.is_file()]
+            mtime = max(p.stat().st_mtime for p in files) if files else (raw / name).stat().st_mtime
+            started = datetime.fromtimestamp(mtime).astimezone().isoformat(timespec="seconds")
         except Exception:
             started = ""
     return {
@@ -230,6 +232,7 @@ def _page(title: str, body: str) -> str:
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>{html.escape(title)}</title>
 <style>{PAGE_CSS}</style>
 </head><body>{body}</body></html>"""
