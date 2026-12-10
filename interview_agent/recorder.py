@@ -218,6 +218,8 @@ def record(
     devices = ad.list_devices()
     system = None if mic_only else ad.select_system_source(devices, device)
     mic = ad.select_mic(devices, mic_device)
+    print(f"[rec] 对方设备: {ad.describe_device(system) if system else '无（mic-only）'}")
+    print(f"[rec] 麦克风: {ad.describe_device(mic)}")
 
     plan = ad.check_capture_plan(
         system.profile if system is not None else None,
