@@ -71,6 +71,20 @@ class TestWebConsole(unittest.TestCase):
         self.assertEqual(media.status_code, 200)
         self.assertTrue(media.headers["content-type"].startswith("audio/"))
 
+    def test_recent_single_track_reports_missing_system(self) -> None:
+        raw = self.root / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        prefix = "20261210_200004"
+        path = raw / f"{prefix}.mic.000.wav"
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"\x00\x00" * 1600)
+        rows = self.client.get("/api/status").json()["recent"]
+        self.assertEqual(rows[0]["name"], prefix)
+        self.assertIn("没有捕获到对方声音", rows[0]["warning"])
+
     def test_recent_can_hide_live_prefix(self) -> None:
         raw = self.root / "raw"
         raw.mkdir(parents=True, exist_ok=True)
