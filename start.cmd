@@ -9,6 +9,13 @@ if not defined UV_CACHE_DIR set "UV_CACHE_DIR=%CD%\.uv-cache"
 set "OPEN_ARG=--open"
 if defined NO_BROWSER set "OPEN_ARG="
 
+rem Locate uv: PATH first, then common install locations
+set "UV_CMD="
+for %%P in (uv.exe) do set "UV_CMD=%%~$PATH:P"
+if not defined UV_CMD if exist "%LOCALAPPDATA%\Microsoft\WindowsApps\uv.exe" set "UV_CMD=%LOCALAPPDATA%\Microsoft\WindowsApps\uv.exe"
+if not defined UV_CMD if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV_CMD=%USERPROFILE%\.local\bin\uv.exe"
+if not defined UV_CMD if exist "D:\WinClaw\resources\bin\uv.exe" set "UV_CMD=D:\WinClaw\resources\bin\uv.exe"
+
 if not exist "%PY%" goto bootstrap
 
 "%PY%" -c "import fastapi, uvicorn, pyaudiowpatch, faster_whisper" >nul 2>&1
@@ -21,12 +28,11 @@ echo.
 echo ============================================
 echo   First run: preparing Python environment
 echo ============================================
-where uv >nul 2>&1
-if errorlevel 1 goto use_python
+if not defined UV_CMD goto use_python
 
 echo [1/2] Creating .venv with uv ...
-uv venv --python 3.12 .venv
-if errorlevel 1 uv venv .venv
+"%UV_CMD%" venv --python 3.12 .venv
+if errorlevel 1 "%UV_CMD%" venv .venv
 if not exist "%PY%" goto no_python
 goto install
 
@@ -39,12 +45,11 @@ if not exist "%PY%" goto no_python
 
 :install
 echo [2/2] Installing dependencies (first run: about 5-15 minutes) ...
-where uv >nul 2>&1
-if errorlevel 1 (
+if not defined UV_CMD (
   "%PY%" -m pip install --upgrade pip
   "%PY%" -m pip install -r requirements.txt
 ) else (
-  uv pip install --python "%PY%" -r requirements.txt
+  "%UV_CMD%" pip install --python "%PY%" -r requirements.txt
 )
 if errorlevel 1 goto install_fail
 

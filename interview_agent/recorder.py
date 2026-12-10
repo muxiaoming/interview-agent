@@ -41,6 +41,7 @@ class SegmentedWavWriter:
         self._w = None
         self._index = 0
         self._frames = 0
+        self._written_frames = 0
         self.paths: list[str] = []
 
     def _open_next(self) -> None:
@@ -82,7 +83,11 @@ class SegmentedWavWriter:
             take_bytes = take_frames * self.bytes_per_frame
             self._w.writeframes(view[:take_bytes])
             self._frames += take_frames
+            self._written_frames += take_frames
             view = view[take_bytes:]
+
+    def total_frames(self) -> int:
+        return self._written_frames
 
     def close(self) -> None:
         if self._w is not None:
@@ -119,15 +124,52 @@ class LevelMeter:
             return self._levels.get(track, ad.SILENCE_DBFS)
 
 
-def _pump(writer: SegmentedWavWriter, q: queue.Queue, stop: threading.Event) -> None:
+def _pump(
+    writer: SegmentedWavWriter,
+    q: queue.Queue,
+    stop: threading.Event,
+    silence_filler: "SilenceFiller | None" = None,
+) -> None:
+    """把队列里的音频块写入 writer。
+
+    silence_filler 不为空时（用于回环轨）：某些声卡在扬声器静音时完全不推送
+    回调，会导致对方轨 0 字节、时长为 0。此时按真实经过时间补写静音帧，
+    保证两轨始终有文件且时长对齐；有真实数据时自动让位。
+    """
     try:
         while not stop.is_set() or not q.empty():
             try:
                 writer.write(q.get(timeout=0.5))
+                if silence_filler is not None:
+                    silence_filler.mark_data()
             except queue.Empty:
-                continue
+                if silence_filler is not None:
+                    silence_filler.fill(writer)
     finally:
         writer.close()
+
+
+class SilenceFiller:
+    """按经过时间补足静音帧，只在回环轨静音时工作。"""
+
+    def __init__(self) -> None:
+        self._start = time.monotonic()
+        self._last_data = self._start
+
+    def mark_data(self) -> None:
+        self._last_data = time.monotonic()
+
+    def fill(self, writer: SegmentedWavWriter) -> None:
+        # 只在最近 2 秒都没有真实数据时才补，避免与正常回调重叠
+        if time.monotonic() - self._last_data < 2.0:
+            return
+        expected = int((time.monotonic() - self._start) * writer.rate)
+        missing = expected - writer.total_frames()
+        if missing <= 0:
+            return
+        # 一次最多补 1 秒，防止卡顿时瞬间写入大量静音
+        frames = min(missing, writer.rate)
+        writer.write(b"\x00\x00" * writer.channels * frames)
 
 
 def _set_sleep_block(enable: bool) -> None:
@@ -290,7 +332,8 @@ def record(
             streams.append(sys_stream)
             system_writer = SegmentedWavWriter(f"{out}.system", sys_rate, sys_ch, segment_seconds)
             writers.append(system_writer)
-            t = threading.Thread(target=_pump, args=(system_writer, q_sys, stop_event), daemon=True)
+            sys_filler = SilenceFiller()
+            t = threading.Thread(target=_pump, args=(system_writer, q_sys, stop_event, sys_filler), daemon=True)
             t.start()
             threads.append(t)
 

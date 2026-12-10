@@ -16,7 +16,9 @@ python-multipart>=0.0.9
 httpx>=0.27
 
 # 声学特征（可选）
-parselmouth>=0.4.3
+# 注意：PyPI 上提供 parselmouth 模块（Praat 绑定）的包名是 praat-parselmouth；
+# 直接写 parselmouth 会装到另一个依赖废弃 googleads 的错误包。
+praat-parselmouth>=0.4.3
 
 # MCP 控制面（可选）
 mcp>=1.0.0
