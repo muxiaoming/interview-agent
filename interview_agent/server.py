@@ -100,7 +100,11 @@ def _track_view(raw: Path, prefix: str, kind: str, label: str) -> dict | None:
     return {
         "kind": kind,
         "label": label,
-        "files": [{"name": p.name, "url": _audio_url(p.name)} for p in files],
+        "seconds": round(sum(_wav_seconds(p) for p in files), 1),
+        "files": [
+            {"name": p.name, "url": _audio_url(p.name), "seconds": round(_wav_seconds(p), 1)}
+            for p in files
+        ],
     }
 
 
@@ -124,6 +128,17 @@ def _record_view(raw: Path, name: str, meta: dict | None = None) -> dict:
             started = datetime.fromtimestamp(mtime).astimezone().isoformat(timespec="seconds")
         except Exception:
             started = ""
+    sys_seconds = round(sys_track["seconds"], 1) if sys_track else 0.0
+    mic_seconds = round(mic_track["seconds"], 1) if mic_track else 0.0
+    warning = ""
+    if mic_track and (not sys_track or sys_seconds < 0.5):
+        dev = (meta.get("devices") or {}).get("system") or {}
+        dev_name = dev.get("name", "")
+        warning = (
+            "没有捕获到对方声音"
+            + (f"（回环：{dev_name}）" if dev_name else "")
+            + "。请把会议输出切到默认扬声器/耳机，或到声音设置确认默认输出有对应回环。"
+        )
     return {
         "name": name,
         "out": str(raw / name),
@@ -132,6 +147,9 @@ def _record_view(raw: Path, name: str, meta: dict | None = None) -> dict:
         "tracks": tracks,
         "system_files": len(sys_track["files"]) if sys_track else 0,
         "mic_files": len(mic_track["files"]) if mic_track else 0,
+        "system_seconds": sys_seconds,
+        "mic_seconds": mic_seconds,
+        "warning": warning,
     }
 
 
