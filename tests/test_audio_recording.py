@@ -72,6 +72,19 @@ class TestAudioDevices(unittest.TestCase):
         self.assertFalse(warning["blocked"])
         self.assertTrue(warning["warnings"])
 
+    def test_select_loopback_matches_default_output(self) -> None:
+        output = ad.Device(1, "Speakers (Realtek)", 0, 0, 2, 48000, False, True, False, "speaker")
+        match = ad.Device(2, "Speakers (Realtek) [Loopback]", 0, 2, 0, 48000, True, False, False, "speaker")
+        wrong = ad.Device(3, "Headphones (Bluetooth) [Loopback]", 0, 2, 0, 48000, True, False, False, "a2dp")
+        self.assertEqual(ad.select_loopback([output, match, wrong]).index, 2)
+
+        with self.assertRaises(RuntimeError):
+            ad.select_loopback([output, wrong])
+
+    def test_select_loopback_single_when_default_unknown(self) -> None:
+        only = ad.Device(1, "Speakers [Loopback]", 0, 2, 0, 48000, True, False, False, "speaker")
+        self.assertEqual(ad.select_loopback([only]).index, 1)
+
 
 class TestProbe(unittest.TestCase):
     def test_probe_writes_json(self) -> None:
