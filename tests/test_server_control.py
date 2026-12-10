@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from interview_agent.server import create_app
+from interview_agent.server import _recent, create_app
 
 
 class TestWebConsole(unittest.TestCase):
@@ -69,6 +69,19 @@ class TestWebConsole(unittest.TestCase):
         media = self.client.get(url)
         self.assertEqual(media.status_code, 200)
         self.assertTrue(media.headers["content-type"].startswith("audio/"))
+
+    def test_recent_can_hide_live_prefix(self) -> None:
+        raw = self.root / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        prefix = "20261210_200001"
+        for kind in ("system", "mic"):
+            path = raw / f"{prefix}.{kind}.000.wav"
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes(b"\x00\x00" * 1600)
+        self.assertEqual(_recent(self.root, exclude=prefix), [])
 
     def test_raw_media_rejects_non_audio(self) -> None:
         raw = self.root / "raw"

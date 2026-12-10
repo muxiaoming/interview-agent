@@ -90,12 +90,11 @@ code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 }
 .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 .status.rec { background: var(--danger-soft); color: var(--danger); }
-.status.rec::before { background: var(--danger); animation: pulse 1.4s ease-in-out infinite; }
+.status.rec::before { background: var(--danger); }
 .status.busy { background: var(--accent-soft); color: var(--accent-strong); }
-.status.busy::before { background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.status.busy::before { background: var(--accent); }
 .status.done { background: var(--accent-soft); color: var(--ok); }
 .status.done::before { background: var(--ok); }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .state-note { color: var(--muted); font-size: 12px; text-align: right; }
 .timer {
   font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 54px;
@@ -367,6 +366,10 @@ INDEX_BODY = """
     const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     return (h ? String(h).padStart(2, "0") + ":" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
   };
+  const when = (row) => {
+    const m = String(row.started_at || "").match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})/);
+    return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] : (row.name || "");
+  };
   const labels = {probe: "自检中", recording: "录音中", stopping: "正在停止"};
   const state = {pending: "", recentSig: "", justStopped: false, toastTimer: 0, lastRecord: ""};
 
@@ -433,7 +436,7 @@ INDEX_BODY = """
     if (!files.length) return box;
     const audio = document.createElement("audio");
     audio.controls = true;
-    audio.preload = "metadata";
+    audio.preload = "auto";
     audio.src = files[0].url;
     audio.setAttribute("aria-label", (track.label || track.kind) + "录音");
     let index = 0;
@@ -482,7 +485,7 @@ INDEX_BODY = """
       details.dataset.name = row.name;
       const summary = document.createElement("summary");
       summary.innerHTML = '<div class="rec-main"><div class="rec-title">' +
-        esc(row.started_at || row.name) +
+        esc(when(row)) +
         (isLatest ? ' <span class="pill done">最新</span>' : '') +
         '</div><div class="rec-sub">' + esc(row.name) +
         ' · 对方 ' + (row.system_files || 0) + ' 段 · 我 ' + (row.mic_files || 0) + ' 段</div></div>' +

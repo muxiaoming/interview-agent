@@ -134,7 +134,7 @@ def _record_view(raw: Path, name: str, meta: dict | None = None) -> dict:
     }
 
 
-def _recent(data_dir: str | Path | None, limit: int = 10) -> list[dict]:
+def _recent(data_dir: str | Path | None, limit: int = 10, exclude: str | None = None) -> list[dict]:
     raw = _raw(data_dir)
     prefixes: dict[str, float] = {}
     for p in raw.glob("*.json"):
@@ -145,6 +145,8 @@ def _recent(data_dir: str | Path | None, limit: int = 10) -> list[dict]:
             prefixes[prefix] = max(prefixes.get(prefix, 0), p.stat().st_mtime)
     rows: list[dict] = []
     for name in sorted(prefixes, key=lambda n: prefixes[n], reverse=True):
+        if exclude and name == exclude:
+            continue
         meta: dict = {}
         json_path = raw / f"{name}.json"
         if json_path.exists():
@@ -266,6 +268,9 @@ def create_app(data_dir: str | Path | None = None):
         with _LOCK:
             state = dict(_STATE)
         elapsed = time.time() - state["started"] if state.get("started") else 0
+        exclude = ""
+        if state.get("job") in {"recording", "stopping"} and state.get("out"):
+            exclude = Path(str(state["out"])).name
         return {
             "job": state.get("job"),
             "out": state.get("out"),
@@ -274,7 +279,7 @@ def create_app(data_dir: str | Path | None = None):
             "error": state.get("error") or "",
             "probe": state.get("probe"),
             "record": state.get("record"),
-            "recent": _recent(data_dir),
+            "recent": _recent(data_dir, exclude=exclude or None),
         }
 
     @app.get("/media/raw/{name:path}")
@@ -485,8 +490,16 @@ def create_app(data_dir: str | Path | None = None):
     return app
 
 
+def _quiet_loop_errors(loop, context):
+    exc = context.get("exception")
+    if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+        return
+    loop.default_exception_handler(context)
+
+
 def main(host: str = "127.0.0.1", port: int = 8765, data_dir: str | Path | None = None, open_browser: bool = False) -> None:
     try:
+        import asyncio
         import uvicorn
     except Exception as exc:  # noqa: BLE001
         raise ModuleNotFoundError("缺少 uvicorn。安装：pip install fastapi uvicorn python-multipart") from exc
@@ -498,4 +511,11 @@ def main(host: str = "127.0.0.1", port: int = 8765, data_dir: str | Path | None 
         print(f"[serve] 局域网访问: http://{ip}:{port}（手机上传用）")
     if open_browser:
         threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    uv_config = uvicorn.Config(app, host=host, port=port, log_level="info")
+    uv_server = uvicorn.Server(uv_config)
+
+    async def run() -> None:
+        asyncio.get_running_loop().set_exception_handler(_quiet_loop_errors)
+        await uv_server.serve()
+
+    asyncio.run(run())
