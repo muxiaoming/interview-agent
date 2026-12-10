@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config, store
+from .mix_audio import mix_tracks
 from .pipeline import ingest
 from .web_ui import INDEX_BODY, PAGE_CSS
 
@@ -344,6 +345,37 @@ def create_app(data_dir: str | Path | None = None):
             "reasons": result.get("reasons") or [],
             "system": result.get("system"),
             "mic": result.get("mic"),
+        }
+
+    @app.post("/api/record/analyze")
+    def api_record_analyze(prefix: str = Form(...)):
+        with _LOCK:
+            if _STATE.get("job") in {"recording", "stopping"}:
+                raise HTTPException(409, "正在录音或停止中，结束这场录音后再生成复盘")
+        raw = _raw(data_dir).resolve()
+        if "/" in prefix or "\\" in prefix or Path(prefix).name != prefix:
+            raise HTTPException(400, "非法路径")
+        target = (raw / prefix).resolve()
+        if raw not in target.parents:
+            raise HTTPException(400, "非法路径")
+        system_files = sorted(raw.glob(f"{prefix}.system*.wav"))
+        mic_files = sorted(raw.glob(f"{prefix}.mic*.wav"))
+        if not system_files or not mic_files:
+            raise HTTPException(400, "这段录音缺少对方或我的音轨，无法生成复盘")
+
+        sess = store.create(data_dir, source_name=f"{prefix}.wav")
+        src_dir = sess.dir / "source"
+        src_dir.mkdir(exist_ok=True)
+        dst = src_dir / "recording.wav"
+        try:
+            mix_tracks(system_files, mic_files, dst)
+        except Exception as exc:
+            raise HTTPException(400, f"音频合并失败：{exc}")
+        JOB_Q.put((sess.id, str(dst), "", "", "", True))
+        return {
+            "ok": True,
+            "sid": sess.id,
+            "url": f"/session/{urllib.parse.quote(sess.id)}",
         }
 
     @app.post("/upload")
