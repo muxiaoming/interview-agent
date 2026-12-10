@@ -1,23 +1,26 @@
 """本地 Web 控制台（FastAPI）。
 
 默认只监听 127.0.0.1，不暴露到公网。
-页面提供：设备自检、开始/停止录音、校验、手机文件上传、最近会话。
+页面提供：设备自检、开始/停止录音、录音试听/下载、手机文件上传、最近会话。
 """
 from __future__ import annotations
 
 import html
 import json
+import mimetypes
 import queue
 import socket
 import threading
 import time
 import urllib.parse
+import wave
 import webbrowser
 from datetime import datetime
 from pathlib import Path
 
 from . import config, store
 from .pipeline import ingest
+from .web_ui import INDEX_BODY, PAGE_CSS
 
 JOB_Q: queue.Queue = queue.Queue()
 _LOCK = threading.Lock()
@@ -29,6 +32,8 @@ _STATE: dict = {
     "probe": None,
     "record": None,
 }
+
+AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".aac", ".webm", ".ogg"}
 
 
 def _worker() -> None:
@@ -75,26 +80,80 @@ def _raw(data_dir: str | Path | None) -> Path:
     return config.raw_dir(data_dir)
 
 
-def _recent(data_dir: str | Path | None, limit: int = 8) -> list[dict]:
-    raw = _raw(data_dir)
-    rows: list[dict] = []
-    for p in sorted(raw.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
-        try:
-            meta = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        if "duration_sec" not in meta or "segments" not in meta:
-            continue
-        segs = meta.get("segments") or {}
-        rows.append(
-            {
-                "name": p.stem,
-                "duration_sec": round(float(meta.get("duration_sec") or 0), 1),
-                "started_at": meta.get("started_at", ""),
-                "system_files": len(segs.get("system") or []),
-                "mic_files": len(segs.get("mic") or []),
-            }
+def _wav_seconds(path: Path) -> float:
+    try:
+        with wave.open(str(path), "rb") as w:
+            return w.getnframes() / max(1, w.getframerate())
+    except Exception:
+        return 0.0
+
+
+def _audio_url(name: str) -> str:
+    return "/media/raw/" + urllib.parse.quote(name, safe="")
+
+
+def _track_view(raw: Path, prefix: str, kind: str, label: str) -> dict | None:
+    files = sorted(raw.glob(f"{prefix}.{kind}*.wav"))
+    if not files:
+        return None
+    return {
+        "kind": kind,
+        "label": label,
+        "files": [{"name": p.name, "url": _audio_url(p.name)} for p in files],
+    }
+
+
+def _record_view(raw: Path, name: str, meta: dict | None = None) -> dict:
+    meta = meta or {}
+    sys_track = _track_view(raw, name, "system", "对方")
+    mic_track = _track_view(raw, name, "mic", "我")
+    tracks = [t for t in (sys_track, mic_track) if t]
+    duration = float(meta.get("duration_sec") or 0)
+    if not duration:
+        duration = sum(
+            _wav_seconds(p)
+            for t in tracks
+            for p in raw.glob(f"{name}.{t['kind']}*.wav")
         )
+    started = meta.get("started_at")
+    if not started:
+        try:
+            started = datetime.fromtimestamp((raw / name).stat().st_mtime).astimezone().isoformat(timespec="seconds")
+        except Exception:
+            started = ""
+    return {
+        "name": name,
+        "out": str(raw / name),
+        "duration_sec": round(duration, 1),
+        "started_at": started,
+        "tracks": tracks,
+        "system_files": len(sys_track["files"]) if sys_track else 0,
+        "mic_files": len(mic_track["files"]) if mic_track else 0,
+    }
+
+
+def _recent(data_dir: str | Path | None, limit: int = 10) -> list[dict]:
+    raw = _raw(data_dir)
+    prefixes: dict[str, float] = {}
+    for p in raw.glob("*.json"):
+        prefixes[p.stem] = max(prefixes.get(p.stem, 0), p.stat().st_mtime)
+    for pattern in ("*.system*.wav", "*.mic*.wav"):
+        for p in raw.glob(pattern):
+            prefix = p.name.split(".system", 1)[0].split(".mic", 1)[0]
+            prefixes[prefix] = max(prefixes.get(prefix, 0), p.stat().st_mtime)
+    rows: list[dict] = []
+    for name in sorted(prefixes, key=lambda n: prefixes[n], reverse=True):
+        meta: dict = {}
+        json_path = raw / f"{name}.json"
+        if json_path.exists():
+            try:
+                meta = json.loads(json_path.read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+        view = _record_view(raw, name, meta)
+        if not view["tracks"]:
+            continue
+        rows.append(view)
         if len(rows) >= limit:
             break
     return rows
@@ -149,11 +208,7 @@ def _record_worker(out: Path) -> None:
             consent=True,
         )
         with _LOCK:
-            _STATE["record"] = {
-                "duration_sec": round(float(meta.get("duration_sec") or 0), 1),
-                "out": str(out),
-                "segments": meta.get("segments") or {},
-            }
+            _STATE["record"] = _record_view(out.parent, out.name, meta)
     except Exception as exc:  # noqa: BLE001
         with _LOCK:
             _STATE["error"] = str(exc)
@@ -176,192 +231,8 @@ def _page(title: str, body: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
-<style>
-  :root {{ color-scheme: light; }}
-  body {{ font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-         margin: 0; padding: 18px; background: #f5f6f8; color: #1f2328; }}
-  .card {{ background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 14px;
-           box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
-  h1 {{ font-size: 20px; margin: 0 0 12px; }}
-  h2 {{ font-size: 16px; margin: 0 0 10px; }}
-  label {{ display: block; font-size: 13px; color: #57606a; margin: 10px 0 4px; }}
-  input[type=text], input[type=file] {{ width: 100%; box-sizing: border-box; padding: 10px;
-         border: 1px solid #d0d7de; border-radius: 10px; font-size: 16px; background: #fff; }}
-  button {{ width: 100%; margin-top: 14px; padding: 13px; border: 0; border-radius: 12px;
-            background: #1f6feb; color: #fff; font-size: 16px; font-weight: 600; }}
-  button:disabled {{ background: #8bb3f0; }}
-  a {{ color: #1f6feb; text-decoration: none; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
-  th, td {{ text-align: left; padding: 8px 4px; border-bottom: 1px solid #eaeef2; }}
-  .muted {{ color: #6e7781; font-size: 12px; }}
-  .pill {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #eaeef2; }}
-  .done {{ background: #dafbe1; color: #116329; }}
-  .failed {{ background: #ffebe9; color: #a40e26; }}
-  pre {{ white-space: pre-wrap; word-break: break-word; font-size: 12px; }}
-  .file {{ padding: 10px 0; border-bottom: 1px solid #eaeef2; }}
-  .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }}
-  .grid button {{ margin-top: 0; }}
-  button.stop {{ background: #cf222e; }}
-  button.ghost {{ background: #eaeef2; color: #1f2328; }}
-  .status {{ font-size: 14px; line-height: 1.8; }}
-  .ok {{ color: #116329; font-weight: 600; }}
-  .bad {{ color: #a40e26; font-weight: 600; }}
-  .bar {{ display: flex; align-items: center; gap: 10px; }}
-  .bar input {{ width: auto; }}
-</style></head><body>{body}</body></html>"""
-
-
-INDEX_BODY = r"""
-<div class="card">
-  <h1>面试录音控制台</h1>
-  <p class="muted">本机运行；同一 Wi-Fi 下手机可访问；不要暴露到公网。先自检，再录音；录完点停止并校验。</p>
-  <div class="status">
-    状态：<b id="job">读取中…</b><br>
-    输出：<code id="out">—</code><br>
-    时长：<span id="elapsed">—</span>
-  </div>
-  <p id="msg" class="bad"></p>
-  <div class="grid">
-    <button class="ghost" id="btn-probe">1. 设备自检（10 秒）</button>
-    <button id="btn-start">2. 开始录音</button>
-    <button class="stop" id="btn-stop">停止录音</button>
-    <button class="ghost" id="btn-refresh">刷新状态</button>
-  </div>
-  <label class="bar"><input type="checkbox" id="consent"> 我已告知面试官并同意录音（合规要求）</label>
-  <p class="muted">自检时请让如流/会议出声并说话；录音会直接使用 Windows 默认输出回环和默认麦克风。</p>
-</div>
-
-<div class="card">
-  <h2>自检结果</h2>
-  <div id="probe" class="muted">还没有自检。</div>
-</div>
-
-<div class="card">
-  <h2>最近录音</h2>
-  <div id="record" class="muted">还没有录音。</div>
-  <table><thead><tr><th>开始时间</th><th>时长</th><th>轨道</th><th></th></tr></thead>
-    <tbody id="recent"><tr><td colspan="4" class="muted">加载中…</td></tr></tbody></table>
-</div>
-
-<div class="card">
-  <h2>手机文件上传（可选）</h2>
-  <p class="muted">手机和电脑同一 Wi-Fi 时，手机浏览器打开本机的局域网地址；上传后自动转写分析。</p>
-  <form action="/upload" method="post" enctype="multipart/form-data">
-    <label>录音 / 视频 / 转录 JSON</label>
-    <input type="file" name="file" accept="audio/*,video/*,.json,.txt,.md" required>
-    <label>公司</label><input type="text" name="company" placeholder="可选">
-    <label>岗位</label><input type="text" name="role" placeholder="可选">
-    <label>轮次</label><input type="text" name="round" placeholder="可选，如 二面">
-    <button type="submit">上传并分析</button>
-  </form>
-</div>
-
-<div class="card">
-  <h2>最近会话</h2>
-  <table><!--SESSIONS--></table>
-  <p class="muted"><a href="/cross">跨场共性分析</a></p>
-</div>
-
-<script>
-(function () {
-  const $ = (id) => document.getElementById(id);
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    }[c]));
-  }
-  function fmt(sec) {
-    sec = Math.max(0, Math.floor(sec || 0));
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-    return (h ? h + "h " : "") + (m ? m + "m " : "") + s + "s";
-  }
-  async function post(url, data) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {"Content-Type": "application/x-www-form-urlencoded"},
-      body: new URLSearchParams(data || {})
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.detail || res.statusText);
-    return j;
-  }
-  async function act(fn) {
-    $("msg").textContent = "";
-    try { await fn(); } catch (e) { $("msg").textContent = e.message || String(e); }
-    await refresh();
-  }
-  function renderProbe(p) {
-    if (!p) { $("probe").textContent = "还没有自检。"; return; }
-    const sys = p.system || {}, mic = p.mic || {};
-    const lines = [];
-    lines.push(`<b class="${p.passed ? "ok" : "bad"}">${p.passed ? "通过" : "未通过"}</b>`);
-    lines.push(`对方：${esc(sys.name)} · ${esc(sys.profile)} · RMS ${sys.rms_dbfs == null ? "—" : Number(sys.rms_dbfs).toFixed(1)} dBFS`);
-    lines.push(`麦克风：${esc(mic.name)} · ${esc(mic.profile)} · RMS ${mic.rms_dbfs == null ? "—" : Number(mic.rms_dbfs).toFixed(1)} dBFS`);
-    if ((p.reasons || []).length) lines.push(`<span class="bad">失败：${esc(p.reasons.join("；"))}</span>`);
-    if ((p.warnings || []).length) lines.push(`警告：${esc(p.warnings.join("；"))}`);
-    if ((p.advice || []).length) lines.push(`建议：${esc(p.advice.join("；"))}`);
-    $("probe").innerHTML = lines.join("<br>");
-  }
-  function renderRecord(r) {
-    if (!r) { $("record").textContent = "还没有录音。"; return; }
-    const segs = r.segments || {};
-    $("record").innerHTML = `<b>已保存 ${r.duration_sec || 0}s</b> · ${esc(r.out || "")}<br>` +
-      `<span class="muted">system ${ (segs.system || []).length } 个文件，mic ${ (segs.mic || []).length } 个文件</span>`;
-  }
-  function renderRecent(rows) {
-    const tb = $("recent");
-    if (!rows || !rows.length) { tb.innerHTML = '<tr><td colspan="4" class="muted">还没有录音</td></tr>'; return; }
-    tb.innerHTML = "";
-    rows.forEach((r) => {
-      const tr = document.createElement("tr");
-      tr.innerHTML = `<td>${esc(r.started_at || r.name)}</td><td>${r.duration_sec}s</td>` +
-        `<td>${r.system_files} / ${r.mic_files}</td><td></td>`;
-      const td = tr.querySelector("td:last-child");
-      const b = document.createElement("button");
-      b.className = "ghost";
-      b.style.marginTop = "0";
-      b.textContent = "校验";
-      b.onclick = () => act(async () => {
-        const v = await post("/api/verify", {prefix: r.name});
-        alert((v.passed ? "校验通过\n" : "校验失败\n") + (v.reasons || []).join("\n"));
-      });
-      td.appendChild(b);
-      tb.appendChild(tr);
-    });
-  }
-  async function refresh() {
-    let s;
-    try {
-      s = await (await fetch("/api/status")).json();
-    } catch (e) {
-      $("job").textContent = "无法连接本地服务";
-      return;
-    }
-    const labels = {probe: "设备自检中…", recording: "录音中", stopping: "正在停止…"};
-    $("job").textContent = labels[s.job] || "空闲";
-    $("out").textContent = s.out || "—";
-    $("elapsed").textContent = s.started ? fmt((Date.now() / 1000) - s.started) : "—";
-    $("msg").textContent = s.error || "";
-    $("btn-start").disabled = !!s.job;
-    $("btn-stop").disabled = s.job !== "recording";
-    $("btn-probe").disabled = !!s.job;
-    renderProbe(s.probe);
-    renderRecord(s.record);
-    renderRecent(s.recent);
-  }
-  $("btn-probe").onclick = () => act(() => post("/api/probe", {seconds: "10"}));
-  $("btn-start").onclick = () => {
-    if (!$("consent").checked) { $("msg").textContent = "请先勾选已告知并同意录音。"; return; }
-    if (!confirm("确认已告知面试官并同意录音？")) return;
-    act(() => post("/api/record/start", {consent: "1"}));
-  };
-  $("btn-stop").onclick = () => act(() => post("/api/record/stop"));
-  $("btn-refresh").onclick = refresh;
-  setInterval(refresh, 2000);
-  refresh();
-})();
-</script>
-"""
+<style>{PAGE_CSS}</style>
+</head><body>{body}</body></html>"""
 
 
 def create_app(data_dir: str | Path | None = None):
@@ -385,7 +256,7 @@ def create_app(data_dir: str | Path | None = None):
                 f'<td><span class="pill {cls}">{html.escape(st)}</span></td></tr>'
             )
         table = "".join(rows) or '<tr><td colspan="2" class="muted">还没有会话</td></tr>'
-        return _page("面试录音控制台", INDEX_BODY.replace("<!--SESSIONS-->", table))
+        return _page("面试录音", INDEX_BODY.replace("<!--SESSIONS-->", table))
 
     @app.get("/api/status")
     def api_status():
@@ -402,6 +273,14 @@ def create_app(data_dir: str | Path | None = None):
             "record": state.get("record"),
             "recent": _recent(data_dir),
         }
+
+    @app.get("/media/raw/{name:path}")
+    def raw_media(name: str):
+        raw = _raw(data_dir).resolve()
+        target = (raw / name).resolve()
+        if target.parent != raw or not target.is_file() or target.suffix.lower() not in AUDIO_SUFFIXES:
+            raise HTTPException(404, "找不到录音")
+        return FileResponse(target)
 
     @app.post("/api/probe")
     def api_probe(seconds: float = Form(10.0)):
@@ -480,6 +359,17 @@ def create_app(data_dir: str | Path | None = None):
         JOB_Q.put((sess.id, str(dst), company, role, round, True))
         return RedirectResponse(url=f"/session/{urllib.parse.quote(sess.id)}", status_code=303)
 
+    @app.get("/session/{sid}/media/{name:path}")
+    def session_media(sid: str, name: str):
+        try:
+            s = store.load(data_dir, sid)
+        except FileNotFoundError:
+            raise HTTPException(404, "会话不存在")
+        target = (s.dir / name).resolve()
+        if s.dir.resolve() not in target.parents or not target.is_file() or target.suffix.lower() not in AUDIO_SUFFIXES:
+            raise HTTPException(404, "文件不存在")
+        return FileResponse(target, media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+
     @app.get("/session/{sid}", response_class=HTMLResponse)
     def session_page(sid: str):
         try:
@@ -490,35 +380,63 @@ def create_app(data_dir: str | Path | None = None):
         stage = st.get("stage", "?")
         if stage not in ("done", "failed"):
             body = f"""
-            <div class="card"><h1>分析中…</h1>
+            <div class="shell"><div class="card" style="margin-top:24px">
+              <div class="eyebrow">Analyzing</div>
+              <h1 style="font-size:30px">分析中…</h1>
               <p>会话：<code>{html.escape(s.id)}</code></p>
               <p>阶段：<b>{html.escape(stage)}</b>（{st.get('progress', 0)}%）</p>
               <p class="muted">{html.escape(st.get('message', ''))}</p>
               <p class="muted">页面每 4 秒自动刷新。</p>
-            </div>"""
+              <p><a href="/">← 返回录音首页</a></p>
+            </div></div>"""
             page = _page("分析中", body)
             page = page.replace("</head>", '<meta http-equiv="refresh" content="4"></head>')
             return page
         if stage == "failed":
-            body = f"""<div class="card"><h1>分析失败</h1>
+            body = f"""<div class="shell"><div class="card" style="margin-top:24px">
+              <div class="eyebrow">Error</div><h1 style="font-size:30px">分析失败</h1>
               <p>会话：<code>{html.escape(s.id)}</code></p>
               <pre>{html.escape(st.get('error', ''))[-4000:]}</pre>
-              <p><a href="/">返回</a></p></div>"""
+              <p><a href="/">← 返回</a></p></div></div>"""
             return _page("失败", body)
 
         links = []
         for p in sorted(s.dir.glob("*.md")):
             url = f"/session/{urllib.parse.quote(s.id)}/files/{urllib.parse.quote(p.name)}"
             links.append(f'<div class="file"><a href="{url}">{html.escape(p.name)}</a></div>')
+
+        audio_rows = []
+        for folder in (s.dir / "audio", s.dir / "source"):
+            if not folder.exists():
+                continue
+            for p in sorted(folder.glob("*")):
+                if not p.is_file() or p.suffix.lower() not in AUDIO_SUFFIXES:
+                    continue
+                rel = p.relative_to(s.dir).as_posix()
+                url = f"/session/{urllib.parse.quote(s.id)}/media/{urllib.parse.quote(rel, safe='/')}"
+                audio_rows.append(
+                    f'<div class="track" style="margin-bottom:10px"><div class="track-head">'
+                    f'<span class="track-label">{html.escape(p.name)}</span></div>'
+                    f'<audio controls preload="metadata" src="{url}"></audio></div>'
+                )
+
+        audio_section = ""
+        if audio_rows:
+            audio_section = '<div class="card" style="margin-top:14px"><h2 style="font-size:16px">试听音频</h2>' + "".join(audio_rows) + "</div>"
+
         body = f"""
-        <div class="card">
-          <h1>分析完成</h1>
-          <p class="muted">{html.escape(s.meta.get('company', ''))} / {html.escape(s.meta.get('role', ''))}
-             · {html.escape(s.meta.get('created_at', '')[:19])}</p>
-          <p class="muted">LLM：{'已启用' if s.meta.get('llm_used') else '规则版'}</p>
-          {''.join(links)}
-        </div>
-        <div class="card"><a href="/">← 返回</a></div>"""
+        <div class="shell">
+          <div class="card" style="margin-top:24px">
+            <div class="eyebrow">Report</div>
+            <h1 style="font-size:34px">分析完成</h1>
+            <p class="muted">{html.escape(s.meta.get('company', ''))} / {html.escape(s.meta.get('role', ''))}
+               · {html.escape(s.meta.get('created_at', '')[:19])}</p>
+            <p class="muted">LLM：{'已启用' if s.meta.get('llm_used') else '规则版'}</p>
+            {''.join(links)}
+            <p style="margin-top:18px"><a class="btn small ghost" href="/">← 返回录音首页</a></p>
+          </div>
+          {audio_section}
+        </div>"""
         return _page("分析完成", body)
 
     @app.get("/session/{sid}/files/{name}")
@@ -538,14 +456,16 @@ def create_app(data_dir: str | Path | None = None):
     def cross_page():
         p = config.cross_dir(data_dir) / "跨场共性分析.md"
         if not p.exists():
-            body = """<div class="card"><h1>跨场分析</h1>
+            body = """<div class="shell"><div class="card" style="margin-top:24px">
+              <h1 style="font-size:30px">跨场分析</h1>
               <p class="muted">还没有生成。先完成至少一场，然后运行 <code>python cli.py cross</code>。</p>
-              <p><a href="/">返回</a></p></div>"""
+              <p><a href="/">← 返回录音首页</a></p></div></div>"""
             return _page("跨场分析", body)
         text = p.read_text(encoding="utf-8")
-        body = f"""<div class="card"><h1>跨场共性分析</h1>
+        body = f"""<div class="shell"><div class="card" style="margin-top:24px">
+          <h1 style="font-size:30px">跨场共性分析</h1>
           <pre>{html.escape(text)}</pre>
-          <p><a href="/cross/file">查看原始 Markdown</a> · <a href="/">返回</a></p></div>"""
+          <p><a href="/cross/file">查看原始 Markdown</a> · <a href="/">← 返回录音首页</a></p></div></div>"""
         return _page("跨场分析", body)
 
     @app.get("/cross/file")

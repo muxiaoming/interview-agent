@@ -4,6 +4,7 @@ from __future__ import annotations
 import shutil
 import unittest
 import uuid
+import wave
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -45,6 +46,36 @@ class TestWebConsole(unittest.TestCase):
     def test_verify_rejects_traversal(self) -> None:
         r = self.client.post("/api/verify", data={"prefix": "../outside"})
         self.assertEqual(r.status_code, 400)
+
+    def test_recent_recording_has_playable_tracks(self) -> None:
+        raw = self.root / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        prefix = "20261210_200000"
+        for kind in ("system", "mic"):
+            path = raw / f"{prefix}.{kind}.000.wav"
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes(b"\x00\x00" * 1600)
+        r = self.client.get("/api/status")
+        self.assertEqual(r.status_code, 200)
+        rows = r.json()["recent"]
+        self.assertTrue(rows)
+        self.assertEqual(rows[0]["name"], prefix)
+        self.assertEqual(len(rows[0]["tracks"]), 2)
+        url = rows[0]["tracks"][0]["files"][0]["url"]
+        self.assertTrue(url.startswith("/media/raw/"))
+        media = self.client.get(url)
+        self.assertEqual(media.status_code, 200)
+        self.assertTrue(media.headers["content-type"].startswith("audio/"))
+
+    def test_raw_media_rejects_non_audio(self) -> None:
+        raw = self.root / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        (raw / "notes.txt").write_text("x", encoding="utf-8")
+        r = self.client.get("/media/raw/notes.txt")
+        self.assertEqual(r.status_code, 404)
 
 
 if __name__ == "__main__":
