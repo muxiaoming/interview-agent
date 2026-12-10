@@ -1,0 +1,33 @@
+{
+  "language": "zh",
+  "duration_sec": 540.0,
+  "source": "synthetic_demo.m4a",
+  "segments": [
+    {"start": 0.0, "end": 4.0, "speaker": "interviewer", "text": "你好，先做一个简单的自我介绍。"},
+    {"start": 5.0, "end": 42.0, "speaker": "candidate", "text": "嗯，面试官好，我有三年后端开发经验，主要做 Java 服务端，参与过订单、库存和消息通知这几个模块，平时也做接口性能优化和线上问题排查。"},
+    {"start": 43.0, "end": 47.0, "speaker": "interviewer", "text": "挑一个你参与度最高的项目讲讲。"},
+    {"start": 48.0, "end": 95.0, "speaker": "candidate", "text": "嗯，有一个库存扣减的项目，原来的链路是同步扣减，流量上来以后经常超时，我把它改成预扣加异步确认，并且补了超时回滚和补偿任务，最后接口耗时和超时率都降下来了。"},
+    {"start": 96.0, "end": 100.0, "speaker": "interviewer", "text": "库存扣减怎么保证幂等？"},
+    {"start": 101.0, "end": 140.0, "speaker": "candidate", "text": "嗯，我们用的是业务单号加操作类型做唯一键，先写幂等表，再执行扣减，重复请求会直接返回上一次的结果，状态机只允许正向流转。"},
+    {"start": 141.0, "end": 145.0, "speaker": "interviewer", "text": "说说你对 JVM 内存模型的理解。"},
+    {"start": 146.0, "end": 188.0, "speaker": "candidate", "text": "嗯，JVM 内存主要分堆、方法区、虚拟机栈、本地方法栈和程序计数器，堆又分新生代和老年代，对象一般先在 Eden 分配，经过多次 GC 还存活才进入老年代，具体参数要结合业务看。"},
+    {"start": 189.0, "end": 193.0, "speaker": "interviewer", "text": "数据库索引为什么用 B+ 树？"},
+    {"start": 194.0, "end": 232.0, "speaker": "candidate", "text": "嗯，B+ 树的高度比较低，磁盘 IO 次数少，而且叶子节点用链表连接，范围查询比较方便，非叶子节点只存索引，能放更多键值。"},
+    {"start": 233.0, "end": 237.0, "speaker": "interviewer", "text": "缓存和数据库不一致怎么处理？"},
+    {"start": 238.0, "end": 280.0, "speaker": "candidate", "text": "嗯，常见做法是先更新数据库再删除缓存，然后通过延迟双删或者消息队列补偿，读请求如果发现缓存为空，会加互斥锁回源，避免大量请求同时打到数据库。"},
+    {"start": 281.0, "end": 285.0, "speaker": "interviewer", "text": "消息重复消费怎么处理？"},
+    {"start": 286.0, "end": 322.0, "speaker": "candidate", "text": "嗯，消费者需要保证幂等，可以用消息唯一 ID 做去重，也可以把业务状态机设计成只允许一次有效变更，失败重试要控制次数并记录死信。"},
+    {"start": 323.0, "end": 327.0, "speaker": "interviewer", "text": "如果线上突然出现大量超时，你怎么排查？"},
+    {"start": 328.0, "end": 372.0, "speaker": "candidate", "text": "嗯，我先看监控和日志，确认是入口流量、下游依赖还是数据库问题，再看线程池和连接池是否打满，必要时先限流或降级，保留现场后再定位根因。"},
+    {"start": 373.0, "end": 377.0, "speaker": "interviewer", "text": "再问一次，库存扣减的幂等具体怎么落地？"},
+    {"start": 378.0, "end": 414.0, "speaker": "candidate", "text": "嗯，还是唯一键加状态机，唯一键冲突时查询已有记录，根据状态决定返回成功还是失败，同时用定时任务扫描中间状态做补偿。"},
+    {"start": 415.0, "end": 419.0, "speaker": "interviewer", "text": "和同事有过分歧吗？"},
+    {"start": 420.0, "end": 455.0, "speaker": "candidate", "text": "嗯，有过一次接口方案的讨论，我倾向于异步，同事倾向于同步，后来我们把两种方案的延迟、复杂度和失败恢复列出来一起评审，最后选了更适合当前业务的方案。"},
+    {"start": 456.0, "end": 460.0, "speaker": "interviewer", "text": "你觉得自己的不足是什么？"},
+    {"start": 461.0, "end": 492.0, "speaker": "candidate", "text": "嗯，我有时候会太关注细节，容易在一个小问题上花太多时间，现在会先确认优先级，再决定要不要继续深入。"},
+    {"start": 493.0, "end": 497.0, "speaker": "interviewer", "text": "你还有什么想问的？"},
+    {"start": 498.0, "end": 525.0, "speaker": "candidate", "text": "嗯，我想了解一下团队目前的业务方向、技术栈，以及新人进来之后大概的成长路径。"},
+    {"start": 526.0, "end": 531.0, "speaker": "interviewer", "text": "好，今天先到这里。"},
+    {"start": 532.0, "end": 536.0, "speaker": "candidate", "text": "好的，谢谢面试官。"}
+  ]
+}

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+.uv-cache/
+.hf-cache/
+.hf-cache2/
+data/
+tests/.tmp/
