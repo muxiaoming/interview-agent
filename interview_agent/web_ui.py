@@ -38,7 +38,7 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 button, input { font: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
-button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible, audio:focus-visible {
+button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible, audio:focus-visible, .prange:focus-visible {
   outline: 3px solid rgba(15, 118, 110, .35);
   outline-offset: 2px;
 }
@@ -150,7 +150,7 @@ code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .recent-list { display: grid; }
 .recording { border-top: 1px solid var(--line); }
 .recording:first-child { border-top: 0; }
-.recording.newest { background: #f8fdfb; margin: 0 -8px; padding: 0 8px; border-radius: 10px; border-top-color: transparent; }
+.recording.newest { background: #f8fdfb; margin: 0 -8px; padding: 0 8px; border-radius: 10px; border-top-color: transparent; box-shadow: inset 3px 0 0 var(--accent); }
 .recording summary {
   list-style: none; display: flex; align-items: center; justify-content: space-between;
   gap: 14px; min-height: 58px; padding: 10px 4px; cursor: pointer; border-radius: 8px;
@@ -173,6 +173,31 @@ code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .track:nth-child(2) .track-label::before { background: #b54708; }
 .track-note { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
 audio { width: 100%; height: 36px; display: block; }
+.player { display: grid; grid-template-columns: 34px 42px minmax(0, 1fr) 42px; align-items: center; gap: 7px; margin: 1px 0 7px; }
+.pbtn {
+  width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; background: var(--accent);
+  box-shadow: 0 2px 6px rgba(15, 118, 110, .2);
+}
+.pbtn:hover { background: var(--accent-strong); }
+.pbtn svg { width: 15px; height: 15px; }
+.ptime { color: var(--muted); font-family: var(--mono); font-size: 10px; text-align: center; font-variant-numeric: tabular-nums; }
+.prange {
+  --p: 0%; width: 100%; height: 18px; margin: 0; padding: 0; appearance: none;
+  -webkit-appearance: none; background: transparent; cursor: pointer;
+}
+.prange::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--p), var(--line) var(--p));
+}
+.prange::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px;
+  border: 2px solid var(--accent); border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, .2);
+}
+.prange::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+.prange::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+.prange::-moz-range-thumb { width: 8px; height: 8px; border: 2px solid var(--accent); border-radius: 50%; background: #fff; }
 .track-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; color: var(--muted); font-size: 10.5px; }
 .track-foot a { color: var(--muted); }
 .rec-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 10px; }
@@ -298,7 +323,7 @@ INDEX_BODY = """
           <ol class="steps">
             <li><span class="step-num">1</span><span>让如流/会议播放声音，点一次 <b>设备自检</b>。</span></li>
             <li><span class="step-num">2</span><span>确认“对方”和“我”都有电平，再点 <b>开始录音</b>。</span></li>
-            <li><span class="step-num">3</span><span>面试结束点停止；下面第一条会展开，直接试听。</span></li>
+            <li><span class="step-num">3</span><span>面试结束点停止；第一条展开后可直接试听，或点“生成复盘”转写分析。</span></li>
           </ol>
         </div>
         <div class="side-card">
@@ -312,7 +337,7 @@ INDEX_BODY = """
     <section class="section-card" id="recent">
       <div class="section-head">
         <h2>最近录音</h2>
-        <span class="muted">点一条展开，直接播放</span>
+        <span class="muted">展开试听，或直接生成复盘</span>
       </div>
       <div class="recent-list" id="recent-list">
         <div class="empty">加载中…</div>
@@ -434,34 +459,106 @@ INDEX_BODY = """
     box.appendChild(head);
     const files = track.files || [];
     if (!files.length) return box;
-    const audio = document.createElement("audio");
-    audio.controls = true;
-    audio.preload = "auto";
-    audio.src = files[0].url;
-    audio.setAttribute("aria-label", (track.label || track.kind) + "录音");
+    const audio = new Audio();
+    audio.preload = "metadata";
     let index = 0;
-    const foot = document.createElement("div");
-    foot.className = "track-foot";
-    const note = document.createElement("span");
-    const download = document.createElement("a");
-    download.textContent = "下载本段";
+
+    const player = document.createElement("div");
+    player.className = "player";
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "pbtn";
+    const cur = document.createElement("span");
+    cur.className = "ptime";
+    cur.textContent = "0:00";
+    const range = document.createElement("input");
+    range.type = "range";
+    range.className = "prange";
+    range.min = "0";
+    range.max = "0";
+    range.step = "0.1";
+    range.value = "0";
+    range.setAttribute("aria-label", (track.label || track.kind) + "录音进度");
+    const total = document.createElement("span");
+    total.className = "ptime";
+    total.textContent = "0:00";
+
+    const playSvg = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+    const pauseSvg = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="5.5" width="3.5" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1"/></svg>';
+
+    function paint() {
+      const max = Number(range.max) || 0;
+      const value = Number(range.value) || 0;
+      range.style.setProperty("--p", (max > 0 ? Math.min(100, value / max * 100) : 0) + "%");
+    }
+    function setIcon() {
+      play.innerHTML = audio.paused ? playSvg : pauseSvg;
+      play.setAttribute("aria-label", audio.paused ? "播放" : "暂停");
+    }
+    function load() {
+      audio.src = files[index].url;
+      range.max = "0";
+      range.value = "0";
+      cur.textContent = "0:00";
+      total.textContent = "0:00";
+      paint();
+      setIcon();
+    }
     function sync() {
       note.textContent = files.length > 1 ? "第 " + (index + 1) + " / " + files.length + " 段" : "";
       download.href = files[index].url;
       download.download = files[index].name;
     }
+
+    play.addEventListener("click", () => {
+      if (audio.paused) audio.play().catch(() => {});
+      else audio.pause();
+    });
+    audio.addEventListener("play", setIcon);
+    audio.addEventListener("pause", setIcon);
+    audio.addEventListener("loadedmetadata", () => {
+      if (Number.isFinite(audio.duration)) {
+        range.max = String(audio.duration);
+        total.textContent = fmt(audio.duration);
+      }
+      paint();
+    });
+    audio.addEventListener("timeupdate", () => {
+      range.value = String(audio.currentTime || 0);
+      cur.textContent = fmt(audio.currentTime);
+      paint();
+    });
+    range.addEventListener("input", () => {
+      audio.currentTime = Number(range.value) || 0;
+      cur.textContent = fmt(audio.currentTime);
+      paint();
+    });
     audio.addEventListener("ended", () => {
       if (index + 1 < files.length) {
         index += 1;
-        audio.src = files[index].url;
+        load();
         sync();
         audio.play().catch(() => {});
+      } else {
+        setIcon();
       }
     });
+
+    const foot = document.createElement("div");
+    foot.className = "track-foot";
+    const note = document.createElement("span");
+    const download = document.createElement("a");
+    download.textContent = "下载本段";
+
+    player.appendChild(play);
+    player.appendChild(cur);
+    player.appendChild(range);
+    player.appendChild(total);
+    box.appendChild(player);
     sync();
+    load();
     foot.appendChild(note);
     foot.appendChild(download);
-    box.appendChild(audio);
     box.appendChild(foot);
     return box;
   }
@@ -502,6 +599,25 @@ INDEX_BODY = """
 
       const actions = document.createElement("div");
       actions.className = "rec-actions";
+      const analyze = document.createElement("button");
+      analyze.className = "btn small primary";
+      analyze.type = "button";
+      analyze.textContent = "生成复盘";
+      analyze.disabled = !(row.system_files && row.mic_files);
+      analyze.title = analyze.disabled ? "需要同时有对方和我的音轨" : "合并两轨并开始本地转写分析";
+      analyze.addEventListener("click", async () => {
+        analyze.disabled = true;
+        analyze.textContent = "正在合并…";
+        try {
+          const job = await post("/api/record/analyze", {prefix: row.name});
+          toast("已开始生成复盘，正在转写…");
+          location.href = job.url;
+        } catch (e) {
+          analyze.disabled = false;
+          analyze.textContent = "生成复盘";
+          toast(e.message || String(e));
+        }
+      });
       const verify = document.createElement("button");
       verify.className = "btn small ghost";
       verify.type = "button";
@@ -523,6 +639,7 @@ INDEX_BODY = """
           verify.disabled = false;
         }
       });
+      actions.appendChild(analyze);
       actions.appendChild(verify);
       actions.appendChild(result);
       body.appendChild(actions);
