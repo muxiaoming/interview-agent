@@ -157,13 +157,30 @@ def select_loopback(devices: list[Device], query: str | int | None = None) -> De
                 return _loopback_for_output(devices, d)
         raise RuntimeError(f"找不到匹配设备: {query}")
 
-    for d in devices:
-        if d.is_loopback and d.is_default_output:
-            return d
-    for d in devices:
-        if d.is_loopback:
-            return d
-    raise RuntimeError("没有找到 WASAPI 回环设备；请确认输出设备已启用")
+    # 默认设备必须和回环设备对应，不能“随便拿一个回环”。
+    # Win10 上常见坑：会议声音在 Realtek/扬声器，代码却拿到蓝牙耳机的回环，
+    # 结果回环能打开但 0 字节，页面只剩麦克风轨。
+    default_outputs = [
+        d for d in devices
+        if d.is_default_output and not d.is_loopback and d.max_output_channels > 0
+    ]
+    for output in default_outputs:
+        try:
+            return _loopback_for_output(devices, output)
+        except RuntimeError:
+            continue
+
+    loops = [d for d in devices if d.is_loopback]
+    if len(loops) == 1 and not default_outputs:
+        return loops[0]
+
+    default_name = default_outputs[0].name if default_outputs else "未知"
+    loop_names = "；".join(d.name for d in loops) or "无"
+    raise RuntimeError(
+        f"默认输出“{default_name}”没有匹配的 WASAPI 回环设备。"
+        f"当前回环：{loop_names}。"
+        "请把会议输出切到与回环同名的扬声器/耳机，或先在声音设置里启用该输出。"
+    )
 
 
 def select_system_source(devices: list[Device], query: str | int | None = None) -> Device:
@@ -183,12 +200,15 @@ def select_system_source(devices: list[Device], query: str | int | None = None) 
 def _loopback_for_output(devices: list[Device], output: Device) -> Device:
     base = output.name.lower().replace("[loopback]", "").strip()
     for d in devices:
-        if d.is_loopback and base and base in d.name.lower().replace("[loopback]", ""):
+        if not d.is_loopback:
+            continue
+        loop_base = d.name.lower().replace("[loopback]", "").strip()
+        if base and (base in loop_base or loop_base in base):
             return d
-    for d in devices:
-        if d.is_loopback:
-            return d
-    raise RuntimeError(f"输出设备 {output.name} 没有对应的回环设备")
+    raise RuntimeError(
+        f"输出设备“{output.name}”没有对应的回环设备。"
+        "请确认该输出已启用，且会议声音确实走这个设备。"
+    )
 
 
 def select_mic(devices: list[Device], query: str | int | None = None) -> Device:
