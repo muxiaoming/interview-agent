@@ -65,11 +65,18 @@ exit /b 0
 
 :no_python
 echo.
-echo [x] Python/uv not found.
-echo     Install Python 3.12 (check "Add python.exe to PATH"):
+echo [0/2] Python/uv not found. Installing Python 3.12 ...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0bootstrap_python.ps1"
+if errorlevel 1 goto python_install_failed
+if exist "%PY%" goto install
+goto python_install_failed
+
+:python_install_failed
+echo.
+echo [x] Automatic Python setup failed.
+echo     Check network/proxy, then run start.cmd again.
+echo     Manual fallback (check "Add python.exe to PATH"):
 echo       https://www.python.org/downloads/windows/
-echo     Or install uv:
-echo       https://docs.astral.sh/uv/getting-started/installation/
 echo.
 pause
 exit /b 1

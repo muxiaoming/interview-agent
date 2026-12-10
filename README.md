@@ -8,12 +8,12 @@
 
 ## 0. 双击 start.cmd（唯一入口）
 
-**第一次**（约 5–15 分钟，取决于网络/是否已装 Python 或 uv）：
+**第一次**（约 5–15 分钟，取决于网络）：
 
-1. 如果没有 Python，安装 Python 3.12（勾选 **Add python.exe to PATH**）：
-   <https://www.python.org/downloads/windows/>；
-   - 如果已装 uv，可以跳过这一步：`start.cmd` 会自动用 uv 建 `.venv`；
-2. 双击项目根目录的 **`start.cmd`**；
+1. **不需要手动装 Python**：直接双击项目根目录的 **`start.cmd`**；
+   - 系统已有 Python 3.12 或 uv 时直接使用；
+   - 都没有时，`start.cmd` 会自动安装 Python 3.12（优先 winget，失败则从 python.org 下载 per-user 安装包）；
+2. 它会自动创建 `.venv`、安装依赖、启动本地网页并打开浏览器；
 3. 它会自动创建 `.venv`、安装依赖、启动本地网页并打开浏览器；
 4. 网页里按顺序点：
    - **1. 设备自检（10 秒）**：让如流/会议出声并说话，确认对方和麦克风都有电平；
@@ -31,7 +31,7 @@
 不要上传 `.venv/`、`data/`、`.hf-cache2/`、`.uv-cache/`；这些已在 `.gitignore` 里。
 不要把网页单独放到 GitHub Pages：录音需要本机 Python 访问 Windows 音频设备，必须在这台电脑上跑 `start.cmd`。
 
-> 如果 `start.cmd` 提示找不到 Python/uv，按提示装一个再双击。
+> 如果自动安装 Python 失败，通常是网络/代理或公司策略拦截；按窗口提示手动安装 Python 3.12（勾选 **Add python.exe to PATH**）再双击。
 > 如果安装依赖失败，检查网络/代理；uv 缓存权限问题可用 `set UV_CACHE_DIR=%CD%\.uv-cache`。
 
 ---
