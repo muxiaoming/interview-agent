@@ -160,6 +160,7 @@ code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .rec-main { min-width: 0; display: grid; gap: 3px; }
 .rec-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600; }
 .rec-sub { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.rec-warn { color: var(--danger); font-size: 11px; line-height: 1.55; margin-top: 2px; }
 .rec-side { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
 .rec-duration { color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
 .chevron { color: var(--muted); font-size: 16px; transition: transform .15s ease; }
@@ -585,8 +586,9 @@ INDEX_BODY = """
         esc(when(row)) +
         (isLatest ? ' <span class="pill done">最新</span>' : '') +
         '</div><div class="rec-sub">' + esc(row.name) +
-        ' · 对方 ' + (row.system_files || 0) + ' 段 · 我 ' + (row.mic_files || 0) + ' 段</div></div>' +
-        '<div class="rec-side"><span class="rec-duration">' + fmt(row.duration_sec) +
+        ' · 对方 ' + (row.system_files || 0) + ' 段 · 我 ' + (row.mic_files || 0) + ' 段</div>' +
+        (row.warning ? '<div class="rec-warn">' + esc(row.warning) + '</div>' : '') +
+        '</div><div class="rec-side"><span class="rec-duration">' + fmt(row.duration_sec) +
         '</span><span class="chevron" aria-hidden="true">⌄</span></div>';
       details.appendChild(summary);
 
