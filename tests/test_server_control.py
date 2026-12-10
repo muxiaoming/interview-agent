@@ -6,6 +6,7 @@ import unittest
 import uuid
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -25,7 +26,7 @@ class TestWebConsole(unittest.TestCase):
     def test_index_has_controls(self) -> None:
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        for text in ("开始录音", "停止录音", "设备自检", "最近录音"):
+        for text in ("开始录音", "停止录音", "设备自检", "最近录音", "生成复盘"):
             self.assertIn(text, r.text)
 
     def test_status_shape(self) -> None:
@@ -82,6 +83,27 @@ class TestWebConsole(unittest.TestCase):
                 w.setframerate(16000)
                 w.writeframes(b"\x00\x00" * 1600)
         self.assertEqual(_recent(self.root, exclude=prefix), [])
+
+    def test_analyze_rejects_missing_tracks(self) -> None:
+        r = self.client.post("/api/record/analyze", data={"prefix": "20261210_200002"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_analyze_queues_mixed_track(self) -> None:
+        raw = self.root / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        prefix = "20261210_200003"
+        for kind in ("system", "mic"):
+            path = raw / f"{prefix}.{kind}.000.wav"
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes(b"\x00\x00" * 1600)
+        with patch("interview_agent.server.JOB_Q.put") as put:
+            r = self.client.post("/api/record/analyze", data={"prefix": prefix})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["sid"])
+        self.assertTrue(put.called)
 
     def test_raw_media_rejects_non_audio(self) -> None:
         raw = self.root / "raw"
