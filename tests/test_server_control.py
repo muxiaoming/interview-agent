@@ -55,6 +55,7 @@ class TestWebConsole(unittest.TestCase):
         self.assertIn("<h1>06 综合复盘</h1>", r.text)
         self.assertIn("<table>", r.text)
         self.assertIn("测试公司", r.text)
+        self.assertIn("下载离线 HTML", r.text)
 
     def test_raw_markdown_link_redirects_to_rendered_page(self) -> None:
         sess = store.create(self.root, company="测试公司", role="后端", round_="一面")

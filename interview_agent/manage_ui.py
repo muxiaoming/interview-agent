@@ -254,10 +254,11 @@ def doc_page(meta: dict, docs: list[tuple[str, str]], current: str, content_html
     round_ = meta.get("round") or "未填写轮次"
     date = (meta.get("created_at") or "")[:16].replace("T", " ")
     raw_url = f"/session/{sid}/files/{_e(current)}?download=1"
+    html_url = f"/session/{sid}/files/{_e(Path(current).with_suffix('.html').name)}?download=1"
     body = f"""<div class="page-head"><div><h1>{_e(title)}</h1><div class="muted">{_e(role)} · {_e(round_)} · {_e(date)}</div></div><a class="btn" href="/docs">返回报告</a></div>
 <div class="card pad">
   <div class="doc-tabs">{''.join(tabs)}</div>
-  <div class="doc-actions"><span class="muted">{_e(current)}</span><a class="btn small ghost" href="{raw_url}">下载原始 Markdown</a><a class="btn small ghost" href="/interviews/{sid}">返回这场面试</a></div>
+  <div class="doc-actions"><span class="muted">{_e(current)}</span><a class="btn small ghost" href="{html_url}">下载离线 HTML</a><a class="btn small ghost" href="{raw_url}">下载 Markdown 原件</a><a class="btn small ghost" href="/interviews/{sid}">返回这场面试</a></div>
   <article class="md">{content_html}</article>
 </div>"""
     return _shell(title, body, "docs")

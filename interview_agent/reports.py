@@ -5,7 +5,17 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from .markdown_view import render_markdown, render_standalone_html
 from .textutil import fmt_duration, fmt_ts, pct
+
+_REPORT_TITLES = {
+    "01_原始转录.md": "01 原始转录",
+    "02_归一化转录.md": "02 问答实录",
+    "03_问题与回答质量.md": "03 问题与回答质量",
+    "04_提升清单.md": "04 提升清单",
+    "05_表达与状态分析.md": "05 表达与状态分析",
+    "06_综合复盘.md": "06 综合复盘",
+}
 
 
 def _cell(text: str, limit: int = 80) -> str:
@@ -356,5 +366,21 @@ def write_session_reports(sess_dir: str | Path, meta: dict, segments: list[dict]
     for name, text in files.items():
         p = d / name
         p.write_text(text, encoding="utf-8")
+        subtitle = " · ".join(
+            part for part in (
+                meta.get("company"),
+                meta.get("role"),
+                meta.get("round"),
+                (meta.get("created_at") or "")[:16].replace("T", " "),
+            ) if part
+        )
+        p.with_suffix(".html").write_text(
+            render_standalone_html(
+                _REPORT_TITLES.get(name, name.removesuffix(".md")),
+                subtitle or "面试复盘报告",
+                render_markdown(text),
+            ),
+            encoding="utf-8",
+        )
         out.append(p)
     return out

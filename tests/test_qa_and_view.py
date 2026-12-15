@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from interview_agent.analyze import pair_qa
-from interview_agent.markdown_view import render_markdown
+from interview_agent.markdown_view import render_markdown, render_standalone_html
 
 
 def _seg(speaker: str, start: float, end: float, text: str) -> dict:
@@ -45,6 +45,15 @@ def test_markdown_is_rendered_and_sanitized() -> None:
     assert "<h1>标题</h1>" in html
     assert "<table>" in html
     assert "<script>" not in html
+
+
+def test_standalone_html_report_is_complete_and_styled() -> None:
+    html = render_standalone_html("06 综合复盘", "测试公司 · 后端", "<h1>正文</h1>")
+    assert html.startswith("<!doctype html>")
+    assert "<style>" in html
+    assert "<title>06 综合复盘</title>" in html
+    assert "<h1>正文</h1>" in html
+    assert "打印 / 另存为 PDF" in html
 
 
 def test_report_renders_qa_turns_not_each_segment() -> None:

@@ -720,7 +720,7 @@ def create_app(data_dir: str | Path | None = None):
         except FileNotFoundError:
             raise HTTPException(404, "会话不存在")
         target = (s.dir / name).resolve()
-        if s.dir.resolve() not in target.parents or target.suffix.lower() not in {".md", ".json", ".txt"}:
+        if s.dir.resolve() not in target.parents or target.suffix.lower() not in {".md", ".json", ".txt", ".html"}:
             raise HTTPException(404, "文件不存在")
         if not target.exists():
             raise HTTPException(404, "文件不存在")
@@ -731,7 +731,16 @@ def create_app(data_dir: str | Path | None = None):
                 f"/session/{urllib.parse.quote(sid)}/doc/{urllib.parse.quote(name)}",
                 status_code=307,
             )
-        return FileResponse(target, media_type="text/markdown; charset=utf-8" if target.suffix == ".md" else "application/json")
+        media_type = {
+            ".md": "text/markdown; charset=utf-8",
+            ".html": "text/html; charset=utf-8",
+        }.get(target.suffix.lower(), "application/json")
+        headers = (
+            {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(target.name)}
+            if download == "1"
+            else None
+        )
+        return FileResponse(target, media_type=media_type, headers=headers)
 
     @app.get("/cross", response_class=HTMLResponse)
     def cross_page():
