@@ -6,6 +6,7 @@ import re
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import config
 from .textutil import count_units, fmt_ts, normalize_text
 
 SPEAKER_LABELS = {"interviewer": "面试官", "candidate": "我", "unknown": "未知"}
@@ -274,17 +275,24 @@ def normalize_segments(segments: list[dict]) -> tuple[list[dict], dict]:
 
 
 def normalize_segments_llm(segments: list[dict], llm) -> tuple[list[dict], dict]:
-    """LLM 语义归一化：只修口误/半句重来，不改事实。
+    """AI 校正：修正明显 ASR 错误并清理口误，不改事实。
 
     分段送模型，输出按 id 对齐；长度异常或缺失的段落保留规则版结果。
     """
     import json
 
     stats = {"llm_changed": 0, "llm_batches": 0, "units_before": count_units("".join(s["text"] for s in segments))}
+    terms = config.glossary_terms()
+    glossary = ""
+    if terms:
+        glossary = " 领域词表（只作参考，不要为了套词而改写）：" + "、".join(terms) + "。"
     system = (
-        "你是面试转写校对员。任务是把口语转写整理成可读文本：删除语气词、无意义重复、口误和半句重来，"
-        "补全必要的标点。严禁总结、扩写、补充候选人没说过的事实或观点；技术名词保持原样；"
-        "不确定的地方保留原文。返回严格 JSON。"
+        "你是面试转写校对员。请根据上下文校正语音识别中的明显错误（同音字、技术术语、专有名词），"
+        "再删除语气词、无意义重复、口误和半句重来，补全必要的标点。"
+        "严禁总结、扩写、补充候选人没说过的事实或观点；不确定的地方保留原文。"
+        "ReAct 和 Plan 是 Agent 的模式名，不要改成 React/Vue 等框架名。"
+        + glossary
+        + " 返回严格 JSON。"
     )
     out = [dict(s) for s in segments]
     chunk_size = 60

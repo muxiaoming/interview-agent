@@ -92,7 +92,9 @@
 
 ---
 
-## 2. 30 秒跑通（不需要音频、不需要 LLM）
+## 2. 30 秒跑通（不需要音频）
+
+默认是 **AI 报告模式**：必须先配置 `LLM_API_KEY`。没有 key 会直接报错，不会悄悄生成规则版报告。
 
 ```powershell
 python cli.py demo --runs 2
@@ -102,6 +104,14 @@ python cli.py cross --no-llm
 会生成两场示例会话和跨场报告。打开 `data/sessions/<id>/03_问题与回答质量.md` 看效果。
 
 > 仓库里 `data/demo/` 是一份已经跑好的示例，可以直接打开看。
+
+只做本地调试时才显式切到规则版：
+
+```powershell
+$env:INTERVIEW_REPORT_MODE = "rules"
+python cli.py demo --runs 2
+python cli.py cross --no-llm
+```
 
 ---
 
@@ -238,9 +248,9 @@ speakers.json      时间段、说话人、重叠区间
 
 ---
 
-## 6. 配置 LLM（可选，但强烈建议）
+## 6. 配置 LLM（AI 报告必选）
 
-不配置也能出报告，只是“规则版”；配置后逐题语义复盘、归一化口误修正、跨场总结质量会明显提升。
+默认 `INTERVIEW_REPORT_MODE=ai`：转写校正、逐题复盘和跨场分析都必须调用 LLM；没有 key 会在开始转写前直接失败，不再自动回退规则版。
 
 复制 `.env.example` 为 `.env`：
 
@@ -252,9 +262,25 @@ LLM_MODEL=deepseek-chat
 
 也支持任何 OpenAI 兼容端点（通义、Kimi、Ollama 的 `/v1` 等）。程序启动时自动读 `.env`，不覆盖已有环境变量。
 
-关闭 LLM：
+配置项：
+
+```ini
+# 默认 ai：必须 AI；rules 仅供调试
+INTERVIEW_REPORT_MODE=ai
+
+# 转写后的 AI 校正：修正同音字、技术术语、专有名词；默认开启
+INTERVIEW_AI_CORRECTION=1
+
+# 领域词表，逗号分隔；只提示模型，不做硬替换
+INTERVIEW_GLOSSARY=ReAct,Plan,Agent,Tool Call,RAG
+```
+
+大模型校正会保留原始转写（`01_原始转录.md`），修正后的文本写入 `02_归一化转录.md`；不会改时间戳或说话人。ReAct、Plan 是 Agent 的模式名，提示词会明确要求不要改成 React/Vue。
+
+规则版仅用于离线调试：
 
 ```powershell
+$env:INTERVIEW_REPORT_MODE = "rules"
 python cli.py ingest ... --no-llm
 ```
 

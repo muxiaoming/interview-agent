@@ -5,10 +5,18 @@ import json
 from pathlib import Path
 
 from . import analyze, config, reports, store
-from .llm import LLM
+from .llm import LLM, LLMError
 
 
 def run_cross(data_dir: str | Path | None = None, use_llm: bool = True) -> tuple[dict, Path]:
+    mode = config.report_mode()
+    if mode == "ai" and not use_llm:
+        raise LLMError("当前是 AI 报告模式，不能使用 --no-llm；如只需规则调试，请设置 INTERVIEW_REPORT_MODE=rules")
+    strict = mode == "ai"
+    llm = LLM(enabled=True) if strict else LLM(enabled=False)
+    if strict:
+        llm.require()
+
     sessions = []
     for s in store.list_sessions(data_dir):
         if not s.done:
@@ -23,8 +31,7 @@ def run_cross(data_dir: str | Path | None = None, use_llm: bool = True) -> tuple
         sessions.append({"meta": s.meta, "analysis": analysis})
     sessions.sort(key=lambda x: x["meta"].get("created_at", ""))
 
-    llm = LLM(enabled=use_llm)
-    cross = analyze.build_cross(sessions, llm)
+    cross = analyze.build_cross(sessions, llm, strict=strict)
     out_dir = config.cross_dir(data_dir)
     (out_dir / "cross.json").write_text(json.dumps(cross, ensure_ascii=False, indent=2), encoding="utf-8")
     md_path = out_dir / "跨场共性分析.md"

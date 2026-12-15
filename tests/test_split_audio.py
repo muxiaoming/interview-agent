@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import unittest
 import uuid
 import wave
 from pathlib import Path
+from unittest import mock
 
 from interview_agent.split_audio import split_single_track
 
@@ -110,7 +112,9 @@ class TestSplitAudio(unittest.TestCase):
                     {"start": 0.8, "end": 2.0, "speaker": "unknown", "text": "好的，我叫张三。"},
                 ],
             }
-            with mock.patch("interview_agent.transcribe.transcribe_file", return_value=fake):
+            with mock.patch("interview_agent.transcribe.transcribe_file", return_value=fake), mock.patch.dict(
+                os.environ, {"INTERVIEW_REPORT_MODE": "rules"}
+            ):
                 sess = ingest(path=src, data_dir=d / "data", use_llm=False, split_audio=True)
             self.assertTrue((sess.dir / "audio" / "system.wav").exists())
             self.assertTrue((sess.dir / "audio" / "mic.wav").exists())

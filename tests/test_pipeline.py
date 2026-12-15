@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import unittest
 import uuid
@@ -8,7 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 from interview_agent.cross import run_cross
+from interview_agent.llm import LLMError
 from interview_agent.pipeline import ingest
+from interview_agent import transcript as transcript_mod
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = ROOT / "sample" / "transcript_sample.json"
@@ -25,6 +28,10 @@ class FakeLLM:
 
     def describe(self) -> str:
         return "fake-llm"
+
+    def require(self) -> None:
+        if not self.available:
+            raise RuntimeError("fake llm unavailable")
 
     def chat_json(self, system: str, user: str) -> dict:
         if "校对" in system:
@@ -62,17 +69,21 @@ def _workdir() -> Path:
 
 
 class TestPipeline(unittest.TestCase):
+    def _rules_mode(self):
+        return mock.patch.dict(os.environ, {"INTERVIEW_REPORT_MODE": "rules"})
+
     def test_demo_end_to_end(self) -> None:
         td = _workdir()
         try:
-            sess = ingest(
-                path=SAMPLE,
-                company="测试公司",
-                role="后端开发",
-                round_="二面",
-                data_dir=td,
-                use_llm=False,
-            )
+            with self._rules_mode():
+                sess = ingest(
+                    path=SAMPLE,
+                    company="测试公司",
+                    role="后端开发",
+                    round_="二面",
+                    data_dir=td,
+                    use_llm=False,
+                )
             names = [
                 "01_原始转录.md",
                 "02_归一化转录.md",
@@ -102,7 +113,8 @@ class TestPipeline(unittest.TestCase):
             metrics = json.loads((sess.dir / "metrics.json").read_text(encoding="utf-8"))
             self.assertGreater(metrics["aggregate"]["talk_ratio"], 0)
 
-            cross, path = run_cross(td, use_llm=False)
+            with self._rules_mode():
+                cross, path = run_cross(td, use_llm=False)
             self.assertEqual(cross["session_count"], 1)
             self.assertTrue(Path(path).exists())
             self.assertGreaterEqual(len(cross["recurring_questions"]), 1)
@@ -120,7 +132,8 @@ class TestPipeline(unittest.TestCase):
                 "[00:22] 我：嗯，那个，想换个方向。\n",
                 encoding="utf-8",
             )
-            sess = ingest(path=txt, data_dir=td, use_llm=False)
+            with self._rules_mode():
+                sess = ingest(path=txt, data_dir=td, use_llm=False)
             analysis = json.loads((sess.dir / "analysis.json").read_text(encoding="utf-8"))
             self.assertEqual(len(analysis["questions"]), 2)
             self.assertTrue((sess.dir / "03_问题与回答质量.md").exists())
@@ -142,7 +155,7 @@ class TestPipeline(unittest.TestCase):
                     {"start": 2.0, "end": 3.0, "speaker": "unknown", "text": "为什么离职？"},
                 ],
             }
-            with mock.patch("interview_agent.transcribe.transcribe_file", return_value=fake):
+            with mock.patch("interview_agent.transcribe.transcribe_file", return_value=fake), self._rules_mode():
                 sess = ingest(path=audio, data_dir=td, use_llm=False)
 
             raw = json.loads((sess.dir / "transcript.raw.json").read_text(encoding="utf-8"))
@@ -165,6 +178,47 @@ class TestPipeline(unittest.TestCase):
             self.assertEqual(norm["normalization"], "rules+llm")
         finally:
             shutil.rmtree(td, ignore_errors=True)
+
+    def test_ai_mode_requires_llm_instead_of_rule_fallback(self) -> None:
+        td = _workdir()
+        try:
+            with mock.patch.dict(
+                os.environ,
+                {"INTERVIEW_REPORT_MODE": "ai", "LLM_API_KEY": "", "DEEPSEEK_API_KEY": ""},
+            ):
+                with self.assertRaises(LLMError):
+                    ingest(path=SAMPLE, data_dir=td, use_llm=True)
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    def test_ai_mode_rejects_no_llm_flag(self) -> None:
+        td = _workdir()
+        try:
+            with mock.patch.dict(os.environ, {"INTERVIEW_REPORT_MODE": "ai"}):
+                with self.assertRaises(LLMError):
+                    ingest(path=SAMPLE, data_dir=td, use_llm=False)
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    def test_ai_correction_prompt_keeps_agent_terms(self) -> None:
+        class CaptureLLM:
+            def __init__(self):
+                self.system = ""
+
+            def chat_json(self, system: str, user: str) -> dict:
+                self.system = system
+                payload = json.loads(user.split("\n\n", 1)[1])
+                return {"segments": [{"id": x["id"], "text": x["text"]} for x in payload]}
+
+        llm = CaptureLLM()
+        with mock.patch.dict(os.environ, {"INTERVIEW_GLOSSARY": "ReAct,Plan"}):
+            transcript_mod.normalize_segments_llm(
+                [{"id": 0, "start": 0.0, "end": 1.0, "speaker": "candidate", "text": "react和plan的区别"}],
+                llm,
+            )
+        self.assertIn("ReAct", llm.system)
+        self.assertIn("Plan", llm.system)
+        self.assertIn("不要改成 React/Vue", llm.system)
 
 
 if __name__ == "__main__":

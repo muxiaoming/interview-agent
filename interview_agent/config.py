@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,3 +63,25 @@ def cross_dir(override: str | Path | None = None) -> Path:
 # LLM 配置在 llm.py 中按调用时读取，方便 .env / 环境变量切换。
 LLM_DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
 LLM_DEFAULT_MODEL = "deepseek-chat"
+
+REPORT_MODES = ("ai", "rules")
+
+
+def report_mode() -> str:
+    """报告模式：ai（默认，必须调用 LLM）或 rules（仅调试用的规则版）。"""
+    mode = os.environ.get("INTERVIEW_REPORT_MODE", "ai").strip().lower()
+    if mode not in REPORT_MODES:
+        raise ValueError(f"INTERVIEW_REPORT_MODE 只能是 ai 或 rules，当前为 {mode!r}")
+    return mode
+
+
+def ai_correction_enabled() -> bool:
+    """是否让 LLM 在转写后做术语/同音字校正。"""
+    raw = os.environ.get("INTERVIEW_AI_CORRECTION", "1").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def glossary_terms() -> list[str]:
+    """领域词表，逗号/换行分隔；只用于提示 LLM，不做硬替换。"""
+    raw = os.environ.get("INTERVIEW_GLOSSARY", "")
+    return [x.strip() for x in re.split(r"[,，\n]", raw) if x.strip()]

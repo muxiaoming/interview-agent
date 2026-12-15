@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config, db, importer, manage_ui, store
+from .llm import LLM, LLMError
 from .mix_audio import mix_tracks
 from .pipeline import ingest
 from .web_ui import INDEX_BODY, PAGE_CSS
@@ -229,7 +230,7 @@ def _analyze_interview(data_dir: str | Path | None, interview_id: str) -> None:
             role=row["role"],
             round_=row["round"],
             data_dir=data_dir,
-            use_llm=False,
+            use_llm=True,
             session_id=session.id,
         )
         with db.connect(db.db_path(data_dir)) as conn:
@@ -328,6 +329,14 @@ def create_app(data_dir: str | Path | None = None):
     app = FastAPI(title="面试录音复盘", docs_url=None, redoc_url=None, openapi_url=None)
     _start_worker()
 
+    def ensure_ai_ready() -> None:
+        if config.report_mode() != "ai":
+            return
+        try:
+            LLM().require()
+        except LLMError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     @app.get("/", response_class=HTMLResponse)
     def index():
         sessions = store.list_sessions(data_dir)
@@ -380,6 +389,7 @@ def create_app(data_dir: str | Path | None = None):
 
     @app.post("/interviews/{iid}/analyze")
     def interview_analyze(iid: str):
+        ensure_ai_ready()
         with db.connect(db.db_path(data_dir)) as conn:
             db.init_db(conn)
             if not conn.execute("SELECT 1 FROM interviews WHERE id = ?", (iid,)).fetchone():
@@ -515,6 +525,7 @@ def create_app(data_dir: str | Path | None = None):
 
     @app.post("/api/record/analyze")
     def api_record_analyze(prefix: str = Form(...)):
+        ensure_ai_ready()
         with _LOCK:
             if _STATE.get("job") in {"recording", "stopping"}:
                 raise HTTPException(409, "正在录音或停止中，结束这场录音后再生成复盘")
@@ -551,6 +562,7 @@ def create_app(data_dir: str | Path | None = None):
         role: str = Form(""),
         round: str = Form(""),
     ):
+        ensure_ai_ready()
         sess = store.create(data_dir, company=company, role=role, round_=round, source_name=file.filename or "upload")
         src_dir = sess.dir / "source"
         src_dir.mkdir(exist_ok=True)
@@ -637,7 +649,7 @@ def create_app(data_dir: str | Path | None = None):
             <h1 style="font-size:34px">分析完成</h1>
             <p class="muted">{html.escape(s.meta.get('company', ''))} / {html.escape(s.meta.get('role', ''))}
                · {html.escape(s.meta.get('created_at', '')[:19])}</p>
-            <p class="muted">LLM：{'已启用' if s.meta.get('llm_used') else '规则版'}</p>
+            <p class="muted">AI：{'已使用' if s.meta.get('llm_used') else '未使用（规则调试模式）'}</p>
             {''.join(links)}
             <p style="margin-top:18px"><a class="btn small ghost" href="/">← 返回录音首页</a></p>
           </div>

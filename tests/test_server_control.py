@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import os
 import unittest
 import uuid
 import wave
@@ -74,6 +75,15 @@ class TestWebConsole(unittest.TestCase):
         r = self.client.post("/api/record/start", data={})
         self.assertEqual(r.status_code, 400)
 
+    def test_analyze_requires_ai_key(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"INTERVIEW_REPORT_MODE": "ai", "LLM_API_KEY": "", "DEEPSEEK_API_KEY": ""},
+        ):
+            r = self.client.post("/interviews/not-found/analyze")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("LLM_API_KEY", r.text)
+
     def test_stop_without_recording(self) -> None:
         r = self.client.post("/api/record/stop")
         self.assertEqual(r.status_code, 409)
@@ -133,7 +143,8 @@ class TestWebConsole(unittest.TestCase):
         self.assertEqual(_recent(self.root, exclude=prefix), [])
 
     def test_analyze_rejects_missing_tracks(self) -> None:
-        r = self.client.post("/api/record/analyze", data={"prefix": "20261210_200002"})
+        with patch.dict(os.environ, {"INTERVIEW_REPORT_MODE": "rules"}):
+            r = self.client.post("/api/record/analyze", data={"prefix": "20261210_200002"})
         self.assertEqual(r.status_code, 400)
 
     def test_analyze_queues_mixed_track(self) -> None:
@@ -147,8 +158,9 @@ class TestWebConsole(unittest.TestCase):
                 w.setsampwidth(2)
                 w.setframerate(16000)
                 w.writeframes(b"\x00\x00" * 1600)
-        with patch("interview_agent.server.JOB_Q.put") as put:
-            r = self.client.post("/api/record/analyze", data={"prefix": prefix})
+        with patch.dict(os.environ, {"INTERVIEW_REPORT_MODE": "rules"}):
+            with patch("interview_agent.server.JOB_Q.put") as put:
+                r = self.client.post("/api/record/analyze", data={"prefix": prefix})
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["sid"])
         self.assertTrue(put.called)

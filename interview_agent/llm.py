@@ -1,6 +1,7 @@
 """OpenAI 兼容 LLM 客户端（DeepSeek / 通义 / Ollama 等）。
 
-没有配置 key 时 available=False，整个流水线自动退回规则版分析。
+AI 报告模式（默认）必须配置 key；只有显式设置
+INTERVIEW_REPORT_MODE=rules 才允许生成规则版报告。
 """
 from __future__ import annotations
 
@@ -32,6 +33,13 @@ class LLM:
         if not self.available:
             return "未配置 LLM（设置 LLM_API_KEY 后启用语义分析）"
         return f"{self.model} @ {self.base_url}"
+
+    def require(self) -> None:
+        if not self.available:
+            raise LLMError(
+                "AI 报告模式需要 LLM：请在 .env 配置 LLM_API_KEY（或 DEEPSEEK_API_KEY），"
+                "否则请显式设置 INTERVIEW_REPORT_MODE=rules 使用规则调试模式。"
+            )
 
     def chat(self, system: str, user: str, json_mode: bool = False, timeout: int = 180) -> str:
         if not self.available:

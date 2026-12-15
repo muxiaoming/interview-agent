@@ -29,8 +29,8 @@ def _header(title: str, meta: dict, extra: str = "") -> str:
 
 def _banner(analysis: dict) -> str:
     if analysis.get("llm_used"):
-        return "> 分析模式：LLM 语义增强 + 规则指标。\n\n"
-    note = "> 分析模式：规则版（未配置 LLM）。设置 `LLM_API_KEY` 后重新分析，可获得逐题语义复盘。\n"
+        return "> 分析模式：AI 语义复盘 + 规则指标。\n\n"
+    note = "> 分析模式：规则调试版（仅当显式设置 `INTERVIEW_REPORT_MODE=rules` 时使用）。\n"
     if analysis.get("llm_error"):
         note += f">\n> LLM 调用失败：{_cell(analysis['llm_error'], 160)}\n"
     return note + "\n"
@@ -70,11 +70,11 @@ def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, a
         f"- 删除口头禅（那个/这个/就是）：{norm_stats.get('discourse_fillers_removed', 0)} 处\n"
         f"- 合并重复短语：{norm_stats.get('repeated_phrases_collapsed', 0)} 处\n"
         f"- 合并结巴重复：{norm_stats.get('stutter_collapsed', 0)} 处\n"
-        f"- LLM 语义修正：{norm_stats.get('llm_changed', 0)} 段\n"
+        f"- AI 校正：{norm_stats.get('llm_changed', 0)} 段\n"
         f"- 归一化方式：{meta.get('normalization', 'rules')}\n"
     )
     if norm_stats.get("llm_error"):
-        intro += f"\n> LLM 归一化失败，已回退规则版：{_cell(norm_stats['llm_error'], 160)}\n"
+        intro += f"\n> AI 校正失败：{_cell(norm_stats['llm_error'], 160)}\n"
     body = []
     for s in norm_segments:
         who = {"interviewer": "面试官", "candidate": "我"}.get(s["speaker"], "未知")
@@ -109,8 +109,9 @@ def render_questions(meta: dict, analysis: dict, agg: dict) -> str:
         details += f"**问题**：{q['question']}\n\n"
         details += f"**我的回答（节选）**：{q['answer_preview']}\n\n"
         quality = "不评分" if q["quality"] is None else f"{q['quality']:.1f} / 5"
+        score_label = "AI 评分" if q.get("llm") else "规则评分"
         details += (
-            f"**规则评分**：{quality}　"
+            f"**{score_label}**：{quality}　"
             f"时长 {m['duration']:.0f}s　语速 {m['rate']:.0f} 字/分　"
             f"口癖 {m['filler_rate']:.1f}/100 字　停顿占比 {m['pause_ratio']:.1f}%　"
             f"开口延迟 {m['latency']:.1f}s\n\n"
@@ -122,7 +123,7 @@ def render_questions(meta: dict, analysis: dict, agg: dict) -> str:
         details += f"**改进建议**：{q['suggestion']}\n\n"
         llm_q = q.get("llm")
         if llm_q:
-            details += "**LLM 语义复盘**：\n\n"
+            details += "**AI 复盘**：\n\n"
             if llm_q.get("summary"):
                 details += f"- 概述：{llm_q['summary']}\n"
             if llm_q.get("missing_points"):
@@ -266,7 +267,7 @@ def render_review(meta: dict, analysis: dict, agg: dict) -> str:
     intro += (
         "## 总评分卡\n\n"
         "| 维度 | 分数 | 依据 |\n| --- | --- | --- |\n"
-        f"| 内容质量 | {avg_quality * 20:.0f}/100 | 规则/LLM 逐题质量均分 {avg_quality:.1f}/5 |\n"
+        f"| 内容质量 | {avg_quality * 20:.0f}/100 | 逐题质量均分 {avg_quality:.1f}/5 |\n"
         f"| 结构 | {avg_struct:.0f}/100 | {avg_struct:.0f}% 的回答出现≥2 个结构词 |\n"
         f"| 深度 | {avg_numbers:.0f}/100 | {avg_numbers:.0f}% 的回答至少含 1 个数据 |\n"
         f"| 表达 | {agg.get('fluency', 0):.0f}/100 | 语速/口癖/停顿/重复/开口速度加权 |\n"
@@ -291,7 +292,7 @@ def render_review(meta: dict, analysis: dict, agg: dict) -> str:
 
     llm_block = ""
     if analysis.get("llm_used"):
-        llm_block = "\n## LLM 整体评价\n\n" + str(analysis.get("summary", "")) + "\n"
+        llm_block = "\n## AI 整体评价\n\n" + str(analysis.get("summary", "")) + "\n"
     return _header("06 综合复盘", meta, intro) + summary + strengths + weaknesses + plan + checklist + llm_block
 
 
@@ -300,7 +301,7 @@ def render_cross(cross: dict, sessions: list[dict]) -> str:
     head += "> 数据来源：本地所有已完成会话。场次越多，共性越可靠。\n\n"
     head += f"- 场次：{cross.get('session_count', 0)}\n- 问题总数：{cross.get('question_count', 0)}\n\n"
     if not cross.get("llm_used"):
-        head += "> 未配置 LLM：以下为规则聚合，配置后可获得语义级共性总结。\n\n"
+        head += "> 当前为规则调试模式：以下为规则聚合；AI 报告模式会生成语义级共性总结。\n\n"
 
     trend = "## 场次趋势\n\n| 日期 | 公司/岗位 | 问题数 | 流利度 | 口癖/100字 | 紧张信号 | 说话占比 |\n| --- | --- | --- | --- | --- | --- | --- |\n"
     for t in cross.get("trend", []):

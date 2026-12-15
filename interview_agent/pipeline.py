@@ -6,7 +6,7 @@ import traceback
 from pathlib import Path
 
 from . import analyze, config, reports, store, transcript
-from .llm import LLM
+from .llm import LLM, LLMError
 
 
 def _copy_source(sess: store.Session, path: str | Path | None) -> Path | None:
@@ -39,6 +39,14 @@ def ingest(
     language: str = "zh",
     split_audio: bool = False,
 ) -> store.Session:
+    mode = config.report_mode()
+    strict = mode == "ai"
+    if strict and not use_llm:
+        raise LLMError("当前是 AI 报告模式，不能使用 --no-llm；如只需规则调试，请设置 INTERVIEW_REPORT_MODE=rules")
+    llm = LLM(enabled=True) if strict else LLM(enabled=False)
+    if strict:
+        llm.require()
+
     if session_id:
         sess = store.load(data_dir, session_id)
         sess.meta.update({"company": company or sess.meta.get("company", ""), "role": role or sess.meta.get("role", ""), "round": round_ or sess.meta.get("round", "")})
@@ -104,16 +112,15 @@ def ingest(
             store.save_meta(sess)
 
         store.set_status(sess, "normalizing", 35, "清洗口癖与重复")
-        llm = LLM(enabled=use_llm)
         norm_segments, norm_stats = transcript.normalize_segments(data["segments"])
         norm_method = "rules"
-        if llm.available:
+        if strict and config.ai_correction_enabled():
             try:
                 norm_segments, llm_stats = transcript.normalize_segments_llm(norm_segments, llm)
                 norm_stats.update(llm_stats)
                 norm_method = "rules+llm"
             except Exception as exc:  # noqa: BLE001
-                norm_stats["llm_error"] = str(exc)
+                raise LLMError(f"AI 校正失败：{exc}") from exc
         transcript.save_json(
             sess.path("transcript.normalized.json"),
             {
@@ -131,6 +138,7 @@ def ingest(
             norm_segments,
             llm=llm,
             audio_path=str(audio_path) if audio_path and audio_path.suffix.lower() not in {".json", ".txt", ".md"} else None,
+            strict=strict,
         )
         analysis["llm_used"] = bool(analysis.get("llm_used"))
         transcript.save_json(sess.path("analysis.json"), analysis)
@@ -140,6 +148,7 @@ def ingest(
         )
         sess.meta["llm_used"] = analysis["llm_used"]
         sess.meta["normalization"] = norm_method
+        sess.meta["report_mode"] = mode
         store.save_meta(sess)
 
         store.set_status(sess, "reporting", 85, "生成报告")
@@ -151,6 +160,7 @@ def ingest(
             "source_paths": [str(p) for p in source_paths],
             "reports": [p.name for p in files],
             "llm": llm.describe(),
+            "report_mode": mode,
         }
         if split_info:
             run_payload["split_audio"] = {

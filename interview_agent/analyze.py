@@ -105,6 +105,7 @@ def build_analysis(
     normalized_segments: list[dict],
     llm: LLM | None = None,
     audio_path: str | None = None,
+    strict: bool = False,
 ) -> tuple[dict, dict]:
     pairs = pair_qa(segments)
     questions: list[dict] = []
@@ -155,11 +156,15 @@ def build_analysis(
         "llm_used": False,
     }
 
+    if strict and (not llm or not llm.available):
+        raise LLMError("AI 报告模式需要可用的 LLM")
     if llm and llm.available:
         try:
             _enrich_with_llm(analysis, llm)
             analysis["llm_used"] = True
         except LLMError as exc:
+            if strict:
+                raise
             analysis["llm_error"] = str(exc)
 
     return analysis, agg
@@ -218,9 +223,16 @@ def _fallback_cross(cross: dict) -> None:
 
 
 def _enrich_with_llm(analysis: dict, llm: LLM) -> None:
-    q_payload = []
-    for q in analysis["questions"][:20]:
-        q_payload.append(
+    system = (
+        "你是资深技术面试教练。请只依据给定问答做复盘，不编造候选人没说过的事实。"
+        "评估要具体、可执行，中文输出。返回严格 JSON。"
+    )
+    by_id = {q["id"]: q for q in analysis["questions"]}
+    overall: dict = {}
+    # 分批送审，保证所有问题都经过 AI 复盘，而不是只分析前 20 个。
+    for start in range(0, len(analysis["questions"]), 15):
+        chunk = analysis["questions"][start : start + 15]
+        q_payload = [
             {
                 "id": q["id"],
                 "question": q["question"][:300],
@@ -235,38 +247,34 @@ def _enrich_with_llm(analysis: dict, llm: LLM) -> None:
                     "latency_sec": q["metrics"]["latency"],
                 },
             }
+            for q in chunk
+        ]
+        user = (
+            "下面是面试问答与表达指标。请输出 JSON：\n"
+            '{"questions":[{"id":1,"quality":1-5,"summary":"回答要点概述",'
+            '"missing_points":["遗漏点"],"better_outline":["改进后的回答提纲"],"followup_risk":"面试官可能追问什么"}],'
+            '"overall":{"summary":"整体评价","strengths":["优势"],"weaknesses":["短板"],"plan":["未来 1-2 周行动"]}}\n\n'
+            + __import__("json").dumps(q_payload, ensure_ascii=False)
         )
-    system = (
-        "你是资深技术面试教练。请只依据给定问答做复盘，不编造候选人没说过的事实。"
-        "评估要具体、可执行，中文输出。返回严格 JSON。"
-    )
-    user = (
-        "下面是面试问答与表达指标。请输出 JSON：\n"
-        '{"questions":[{"id":1,"quality":1-5,"summary":"回答要点概述",'
-        '"missing_points":["遗漏点"],"better_outline":["改进后的回答提纲"],"followup_risk":"面试官可能追问什么"}],'
-        '"overall":{"summary":"整体评价","strengths":["优势"],"weaknesses":["短板"],"plan":["未来 1-2 周行动"]}}\n\n'
-        + __import__("json").dumps(q_payload, ensure_ascii=False)
-    )
-    data = llm.chat_json(system, user)
-    by_id = {q["id"]: q for q in analysis["questions"]}
-    for item in data.get("questions", []):
-        q = by_id.get(item.get("id"))
-        if not q:
-            continue
-        llm_q = {
-            "summary": str(item.get("summary", ""))[:500],
-            "missing_points": [str(x)[:200] for x in item.get("missing_points", [])][:6],
-            "better_outline": [str(x)[:300] for x in item.get("better_outline", [])][:6],
-            "followup_risk": str(item.get("followup_risk", ""))[:300],
-        }
-        q["llm"] = llm_q
-        try:
-            ql = float(item.get("quality"))
-            if 1 <= ql <= 5:
-                q["quality"] = round(ql * 2) / 2
-        except Exception:
-            pass
-    overall = data.get("overall") or {}
+        data = llm.chat_json(system, user)
+        for item in data.get("questions", []):
+            q = by_id.get(item.get("id"))
+            if not q:
+                continue
+            llm_q = {
+                "summary": str(item.get("summary", ""))[:500],
+                "missing_points": [str(x)[:200] for x in item.get("missing_points", [])][:6],
+                "better_outline": [str(x)[:300] for x in item.get("better_outline", [])][:6],
+                "followup_risk": str(item.get("followup_risk", ""))[:300],
+            }
+            q["llm"] = llm_q
+            try:
+                ql = float(item.get("quality"))
+                if 1 <= ql <= 5:
+                    q["quality"] = round(ql * 2) / 2
+            except Exception:
+                pass
+        overall = data.get("overall") or overall
     if overall.get("summary"):
         analysis["summary"] = str(overall["summary"])[:1000]
     for key in ("strengths", "weaknesses", "plan"):
@@ -275,7 +283,7 @@ def _enrich_with_llm(analysis: dict, llm: LLM) -> None:
             analysis[key] = [str(x)[:300] for x in vals][:8]
 
 
-def build_cross(sessions: list[dict], llm: LLM | None = None) -> dict:
+def build_cross(sessions: list[dict], llm: LLM | None = None, strict: bool = False) -> dict:
     """sessions: [{meta, analysis}]，按时间正序。"""
     category_counts: Counter = Counter()
     issue_counts: Counter = Counter()
@@ -352,6 +360,8 @@ def build_cross(sessions: list[dict], llm: LLM | None = None) -> dict:
         "llm_used": False,
     }
 
+    if strict and sessions and (not llm or not llm.available):
+        raise LLMError("AI 报告模式需要可用的 LLM")
     if llm and llm.available and sessions:
         try:
             payload = {
@@ -378,9 +388,13 @@ def build_cross(sessions: list[dict], llm: LLM | None = None) -> dict:
             cross["plan"] = [str(x)[:300] for x in data.get("plan", [])][:8]
             cross["llm_used"] = True
         except LLMError as exc:
+            if strict:
+                raise
             cross["llm_error"] = str(exc)
 
     if not cross.get("summary"):
+        if strict and sessions:
+            raise LLMError("AI 跨场分析没有返回总结")
         _fallback_cross(cross)
 
     return cross

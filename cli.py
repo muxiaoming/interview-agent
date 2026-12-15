@@ -189,7 +189,7 @@ def cmd_doctor(args) -> int:
         except Exception:
             print(f"[--] {mod:<16} {desc}（未安装）")
     key = os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
-    print(f"[{'ok' if key else '--'}] LLM_API_KEY   {'已配置' if key else '未配置（规则版分析）'}")
+    print(f"[{'ok' if key else '--'}] LLM_API_KEY   {'已配置' if key else '未配置（AI 报告模式启动分析时会报错）'}")
     print(f"数据目录: {Path(args.data_dir or ROOT / 'data').resolve()}")
     return 0
 

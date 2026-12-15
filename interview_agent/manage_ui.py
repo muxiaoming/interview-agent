@@ -165,7 +165,7 @@ def interview_page(row, recordings: list, docs: list, message: str = "") -> str:
       <button class="btn primary" type="submit">保存</button>
     </div></form></div>
     <div class="card pad" style="margin-top:14px"><h2>复盘分析</h2>
-      <p class="muted">分析属于这场面试：先转写，再生成复盘报告、问题和行动清单。默认本地规则，不把录音发到云端。</p>
+      <p class="muted">分析属于这场面试：先转写，再由 AI 做术语校正、问答复盘和行动清单。需要配置 LLM_API_KEY；未配置会直接报错，不会退回规则版报告。录音文件不会上传，发送给 AI 的是转写文本。</p>
       <form method="post" action="/interviews/{iid}/analyze">
         <button class="btn primary" type="submit"{analyze_disabled}>{analyze_label}</button>
       </form>
