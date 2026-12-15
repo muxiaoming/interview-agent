@@ -39,44 +39,95 @@ def categorize(question: str) -> str:
     return "其他"
 
 
-def pair_qa(segments: list[dict]) -> list[dict]:
-    """把连续说话轮次切成 Q/A 对。"""
+_SOFT_ACK = re.compile(
+    r"^(?:(?:对|对呀|对的|嗯|嗯嗯|好的|好嘞|好好|好|可以|行|明白|明白的|是|是的|OK|ok|谢谢|稍等|等一下|没问题|哦|噢)[，,。.!！?？~\s]*)+$"
+)
+_DEVICE_TALK = re.compile(
+    r"能听(见|到|清)|听得到|摄像头|麦克风|声音(清楚|可以|怎么|正常)|信号|卡不卡|画面|开始吧|准备好了|先不用|静音|打开视频|"
+    r"先这样|今天就到这里|今天先这样|拜拜|再见|下次再聊|介绍完了|咱们开始"
+)
+_QUESTION_HINT = re.compile(
+    r"[?？]|怎么|为什么|为啥|如何|什么|哪些|哪个|多少|多久|是否|有没有|能不能|可不可以|会不会|"
+    r"讲一下|讲一讲|讲讲|介绍一下|介绍下|说说|说一下|聊聊|谈谈|举例|举个例子|展开|具体(讲|说|聊)|然后呢|"
+    r"区别|对比|设计一个|设计一下|实现一下|你怎么|你负责|你做|你有|问一下|问你|介绍"
+)
+_QUESTION_END = re.compile(r"(吗|呢)[?？]?$")
+_CANDIDATE_QUESTION = re.compile(
+    r"^(?:我想问|我问一下|请问|反问|我这边想问|我也有一个问题|"
+    r"(?:你|您|那|那么|这个|那个|是不是|为什么|怎么|如何|能不能|可不可以|要不要).*[?？]\s*$)"
+)
+_CANDIDATE_CLARIFY = re.compile(r"您的意思|你是说|您是说|什么意思|没太懂|不太明白|能再说|再说一遍|确认一下")
+_SOFT_ACK_EXTRA = re.compile(r"^(我想想|让我想想|稍等|稍微等一下|嗯哼|好好|好的好的)[，,。.!！?？~\s]*$")
+
+
+def _is_question(text: str) -> bool:
+    text = (text or "").strip()
+    if not text or _SOFT_ACK.match(text) or _DEVICE_TALK.search(text):
+        return False
+    return bool(_QUESTION_HINT.search(text) or _QUESTION_END.search(text))
+
+
+def pair_qa(segments: list[dict], display_segments: list[dict] | None = None) -> list[dict]:
+    """把连续说话轮次切成 Q/A 对。
+
+    - 同一说话人的连续 ASR 段先合并为“轮次”，避免一句话被拆成多个问题。
+    - 候选人的“对/嗯/好的/可以”等短应答不结束当前问题；问题与回答都保留完整文本。
+    - display_segments 若提供（同长度、同顺序），用于展示；metrics 仍使用原始分段。
+    """
+    display = display_segments if display_segments and len(display_segments) == len(segments) else segments
+    turns: list[dict] = []
+    for raw, shown in zip(segments, display):
+        speaker = raw.get("speaker", "unknown")
+        if speaker == "unknown" and turns:
+            speaker = turns[-1]["speaker"]
+        if turns and turns[-1]["speaker"] == speaker:
+            turns[-1]["raw"].append(raw)
+            turns[-1]["shown"].append(shown)
+        else:
+            turns.append({"speaker": speaker, "raw": [raw], "shown": [shown]})
+
     pairs: list[dict] = []
     current: dict | None = None
 
+    def new_pair() -> dict:
+        return {"question_segments": [], "answer_segments": [], "question": "", "answer": ""}
+
     def close() -> None:
         nonlocal current
-        if current and current["answer_segments"]:
+        answer_chars = re.sub(r"[\s，,。.!！?？~]", "", (current or {}).get("answer", ""))
+        if current and current["question_segments"] and current["answer_segments"] and len(answer_chars) >= 4:
             pairs.append(current)
         current = None
 
-    for seg in segments:
-        if seg["speaker"] == "interviewer":
+    for turn in turns:
+        text = " ".join(str(s.get("text", "")) for s in turn["shown"]).strip()
+        if turn["speaker"] == "candidate":
+            if _SOFT_ACK.match(text) or _SOFT_ACK_EXTRA.match(text):
+                continue
+            if _CANDIDATE_QUESTION.match(text):
+                # 候选人反问/澄清时，如果当前问题还没有回答，先保留当前问题，
+                # 等面试官下一句继续把问题补全。
+                if current and current["answer_segments"]:
+                    close()
+                continue
+            if _CANDIDATE_CLARIFY.search(text):
+                # 候选人只是在确认问题，不算回答；让下一个面试官问题并入当前问题。
+                continue
+            if current is None:
+                current = new_pair()
+            current["answer_segments"].extend(turn["raw"])
+            current["answer"] = f"{current['answer']} {text}".strip()
+        else:
+            if not _is_question(text):
+                continue
             if current and current["answer_segments"]:
                 close()
             if current is None:
-                current = {"question_segments": [], "answer_segments": []}
-            current["question_segments"].append(seg)
-        elif seg["speaker"] == "candidate":
-            if current is None:
-                current = {"question_segments": [], "answer_segments": []}
-            current["answer_segments"].append(seg)
-        else:
-            # 未知说话人：挂到当前回答里，避免丢内容
-            if current is None:
-                current = {"question_segments": [], "answer_segments": []}
-            current["answer_segments"].append(seg)
+                current = new_pair()
+            current["question_segments"].extend(turn["raw"])
+            current["question"] = f"{current['question']} {text}".strip()
     close()
-
-    # 合并“问题为空的回答”（例如录音从回答中间开始）
-    cleaned: list[dict] = []
-    for p in pairs:
-        qtext = " ".join(s["text"] for s in p["question_segments"]).strip()
-        if not qtext:
-            qtext = "（未捕获到问题）"
-        p["question"] = qtext
-        cleaned.append(p)
-    return cleaned
+    return pairs
 
 
 def _suggestion_for(issues: list[str]) -> str:
@@ -107,18 +158,22 @@ def build_analysis(
     audio_path: str | None = None,
     strict: bool = False,
 ) -> tuple[dict, dict]:
-    pairs = pair_qa(segments)
+    pairs = pair_qa(segments, normalized_segments)
     questions: list[dict] = []
+    qa_turns: list[dict] = []
 
-    for i, p in enumerate(pairs, start=1):
+    for p in pairs:
+        if not p.get("question") or not p.get("answer"):
+            continue
         qtype = categorize(p["question"])
         if qtype == "寒暄":
             continue
         m = metrics_mod.answer_metrics(p["question_segments"], p["answer_segments"], qtype)
-        a_text = " ".join(s["text"] for s in p["answer_segments"])
+        a_text = p["answer"]
+        qid = len(questions) + 1
         questions.append(
             {
-                "id": i,
+                "id": qid,
                 "start": p["question_segments"][0]["start"] if p["question_segments"] else p["answer_segments"][0]["start"],
                 "end": p["answer_segments"][-1]["end"],
                 "question": p["question"],
@@ -130,6 +185,15 @@ def build_analysis(
                 "issues": m["issues"],
                 "strengths": m["strengths"],
                 "suggestion": _suggestion_for(m["issues"]),
+            }
+        )
+        qa_turns.append(
+            {
+                "id": qid,
+                "start": p["question_segments"][0]["start"] if p["question_segments"] else p["answer_segments"][0]["start"],
+                "end": p["answer_segments"][-1]["end"],
+                "question": p["question"],
+                "answer": p["answer"],
             }
         )
 
@@ -147,6 +211,7 @@ def build_analysis(
     analysis = {
         "session_id": session_id,
         "questions": questions,
+        "qa": qa_turns,
         "categories": dict(categories),
         "aggregate": agg,
         "strengths": [x for x, _ in Counter(strengths).most_common(6)],

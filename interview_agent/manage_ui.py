@@ -32,6 +32,12 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0}.muted{color:var(--m
 .audio-row audio{width:100%;height:30px}.audio-row .dur{color:var(--muted);font-size:11.5px;text-align:right}
 .doc{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #eef1f4}.doc:last-child{border-bottom:0}
 .form-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.form-row input{min-height:34px;border:1px solid var(--line);border-radius:7px;padding:0 10px;min-width:150px;font:inherit}.form-row textarea{width:100%;min-height:72px;border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:inherit;resize:vertical}
+.report-list{display:flex;flex-direction:column;gap:12px}.report-card{padding:16px 18px}.report-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}.report-card-title{font-size:16px;font-weight:700}.report-card-sub{color:var(--muted);font-size:12.5px;margin-top:3px}
+.report-links{display:flex;gap:8px;flex-wrap:wrap}.report-links a{border:1px solid var(--line);border-radius:7px;padding:6px 10px;background:#fff;font-size:12.5px;color:#344054}.report-links a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.doc-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:16px 0 18px}.doc-tabs a{padding:9px 12px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;color:#52606d;font-size:13px}.doc-tabs a.active{background:#fff;border-color:var(--line);color:var(--accent);font-weight:600}.doc-tabs a:hover{text-decoration:none;color:var(--accent)}
+.doc-actions{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.md{font-size:15px;line-height:1.78;color:#24303d;max-width:920px}.md h1{font-size:26px;line-height:1.3;margin:0 0 18px;color:#17212b}.md h2{font-size:20px;margin:28px 0 10px;padding-bottom:6px;border-bottom:1px solid #e6ebf0;color:#17212b}.md h3{font-size:16.5px;margin:24px 0 8px;color:#1f2d3a}.md p{margin:10px 0}.md ul,.md ol{margin:10px 0;padding-left:24px}.md li{margin:4px 0}.md strong{color:#111827}.md blockquote{margin:14px 0;padding:10px 14px;border-left:4px solid var(--accent);background:#f3faf8;color:#3f4c58}.md blockquote p{margin:4px 0}.md table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px;display:block;overflow-x:auto}.md th,.md td{border:1px solid #dfe5eb;padding:8px 10px;text-align:left;vertical-align:top}.md th{background:#f4f7fa;font-weight:600;white-space:nowrap}.md tr:nth-child(even) td{background:#fafcfd}.md code{background:#f1f4f7;border-radius:4px;padding:2px 5px;font-family:Consolas,Menlo,monospace;font-size:.92em}.md pre{background:#111827;color:#e5e7eb;padding:12px 14px;border-radius:8px;overflow-x:auto}.md pre code{background:transparent;color:inherit;padding:0}.md hr{border:0;border-top:1px solid #e5eaf0;margin:22px 0}.md a{color:var(--accent);text-decoration:underline}
+@media(max-width:700px){.report-card-head{flex-direction:column}.md{font-size:14.5px}.md table{font-size:12.5px}}
 """
 
 
@@ -131,7 +137,7 @@ def interview_page(row, recordings: list, docs: list, message: str = "") -> str:
         blocks.append(f"<div class='pad' style='padding-bottom:0'><h2>{_e(label)}</h2></div><div class='pad audio-list'>{''.join(rows_html)}</div>")
     if docs:
         doc_html = "".join(
-            f'<div class="doc"><a href="/session/{_e(d[0])}/files/{_e(d[1])}">{_e(d[1])}</a><span class="muted">{_e(d[0])}</span></div>'
+            f'<div class="doc"><a href="/session/{_e(d[0])}/doc/{_e(d[1])}">{_e(_doc_label(d[1]))}</a><span class="muted">{_e(d[1])}</span></div>'
             for d in docs
         )
     else:
@@ -204,10 +210,54 @@ def recordings_page(views: list[dict], linked: set[str]) -> str:
     return _shell("原始录音", body, "recordings")
 
 
-def docs_page(rows: list[tuple[str, str, str]]) -> str:
-    items = []
-    for sid, name, url in rows:
-        items.append(f'<div class="doc"><a href="{_e(url)}">{_e(name)}</a><span class="muted">{_e(sid)}</span></div>')
-    content = f'<div class="card pad">{"".join(items)}</div>' if items else '<div class="card empty">还没有生成报告。录音入库并转写后，报告会出现在这里。</div>'
-    body = f"""<div class="page-head"><div><h1>报告</h1><div class="muted">所有场次的转写、复盘和行动清单。</div></div><a class="btn" href="/cross">跨场共性分析</a></div>{content}"""
+def _doc_label(name: str) -> str:
+    labels = {
+        "01_原始转录.md": "01 原始转录",
+        "02_归一化转录.md": "02 问答实录",
+        "03_问题与回答质量.md": "03 问答质量",
+        "04_提升清单.md": "04 提升清单",
+        "05_表达与状态分析.md": "05 表达与状态",
+        "06_综合复盘.md": "06 综合复盘",
+    }
+    return labels.get(name, name)
+
+
+def docs_page(groups: list[dict]) -> str:
+    cards = []
+    for group in groups:
+        docs = group.get("docs") or []
+        links = "".join(
+            f'<a href="{_e(url)}">{_e(_doc_label(name))}</a>' for name, url in docs
+        )
+        title = group.get("title") or "未命名面试"
+        sub = group.get("subtitle") or ""
+        date = group.get("date") or ""
+        cards.append(
+            f"""<div class="card report-card">
+  <div class="report-card-head"><div><div class="report-card-title">{_e(title)}</div><div class="report-card-sub">{_e(sub)}</div></div><div class="muted">{_e(date)}</div></div>
+  <div class="report-links">{links or '<span class="muted">还没有报告</span>'}</div>
+</div>"""
+        )
+    content = f'<div class="report-list">{"".join(cards)}</div>' if cards else '<div class="card empty">还没有生成报告。录音入库并转写后，报告会出现在这里。</div>'
+    body = f"""<div class="page-head"><div><h1>报告</h1><div class="muted">按面试场次分组；点标题进入可视化报告。</div></div><a class="btn" href="/cross">跨场共性分析</a></div>{content}"""
     return _shell("报告", body, "docs")
+
+
+def doc_page(meta: dict, docs: list[tuple[str, str]], current: str, content_html: str) -> str:
+    sid = _e(meta.get("id", ""))
+    tabs = []
+    for name, url in docs:
+        cls = " class=\"active\"" if name == current else ""
+        tabs.append(f'<a{cls} href="{_e(url)}">{_e(_doc_label(name))}</a>')
+    title = meta.get("company") or "未填写公司"
+    role = meta.get("role") or "未填写岗位"
+    round_ = meta.get("round") or "未填写轮次"
+    date = (meta.get("created_at") or "")[:16].replace("T", " ")
+    raw_url = f"/session/{sid}/files/{_e(current)}"
+    body = f"""<div class="page-head"><div><h1>{_e(title)}</h1><div class="muted">{_e(role)} · {_e(round_)} · {_e(date)}</div></div><a class="btn" href="/docs">返回报告</a></div>
+<div class="card pad">
+  <div class="doc-tabs">{''.join(tabs)}</div>
+  <div class="doc-actions"><span class="muted">{_e(current)}</span><a class="btn small ghost" href="{raw_url}">下载原始 Markdown</a><a class="btn small ghost" href="/interviews/{sid}">返回这场面试</a></div>
+  <article class="md">{content_html}</article>
+</div>"""
+    return _shell(title, body, "docs")

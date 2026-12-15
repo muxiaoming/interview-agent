@@ -14,6 +14,9 @@ uvicorn>=0.29.0
 python-multipart>=0.0.9
 # Web 冒烟测试（FastAPI TestClient）
 httpx>=0.27
+# 报告页：Markdown 渲染与 HTML 净化
+markdown>=3.5
+bleach>=6.0
 
 # 声学特征（可选）
 # 注意：PyPI 上提供 parselmouth 模块（Praat 绑定）的包名是 praat-parselmouth；

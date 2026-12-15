@@ -64,6 +64,7 @@ def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, a
     intro = (
         "已删除：语气词（嗯/啊/呃/额/哦）、无意义重复（那个那个、就是就是）、结巴式重复。\n\n"
         "**未改动事实**：口误与事实性错误不会被静默改写，相关疑点保留在 `03 问题与回答质量` 中。\n\n"
+        "同一位说话人连续说的话已合并成完整的问题/回答；只展示有效问答，逐句原文见 `01 原始转录`。\n\n"
         f"- 清洗前字数（中文按字/英文按词）：{norm_stats.get('units_before', 0)}\n"
         f"- 清洗后字数：{norm_stats.get('units_after', 0)}\n"
         f"- 删除语气词：{norm_stats.get('filler_chars_removed', 0)} 处\n"
@@ -76,10 +77,20 @@ def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, a
     if norm_stats.get("llm_error"):
         intro += f"\n> AI 校正失败：{_cell(norm_stats['llm_error'], 160)}\n"
     body = []
-    for s in norm_segments:
-        who = {"interviewer": "面试官", "candidate": "我"}.get(s["speaker"], "未知")
-        body.append(f"**[{fmt_ts(s['start'])}] {who}**：{s['text']}")
-    return _header("02 归一化转录", meta, intro) + "\n\n".join(body) + "\n"
+    qa_turns = analysis.get("qa") or []
+    if qa_turns:
+        for q in qa_turns:
+            body.append(
+                f"### Q{q['id']} · [{fmt_ts(q['start'])}]\n\n"
+                f"**面试官**：{q['question']}\n\n"
+                f"**我**：{q['answer']}"
+            )
+    else:
+        # 兼容旧会话：没有 qa 结构时退回逐段展示。
+        for s in norm_segments:
+            who = {"interviewer": "面试官", "candidate": "我"}.get(s["speaker"], "未知")
+            body.append(f"**[{fmt_ts(s['start'])}] {who}**：{s['text']}")
+    return _header("02 问答实录", meta, intro) + "\n\n".join(body) + "\n"
 
 
 def render_questions(meta: dict, analysis: dict, agg: dict) -> str:
@@ -92,6 +103,7 @@ def render_questions(meta: dict, analysis: dict, agg: dict) -> str:
         for cat, n in sorted(cats.items(), key=lambda x: -x[1]):
             intro += f"| {cat} | {n} |\n"
         intro += "\n"
+    intro += "已过滤问候、确认、设备检查等非有效问答；只对有效问答评分。\n\n"
 
     table = "| # | 时间 | 类型 | 问题 | 质量 | 主要问题 |\n| --- | --- | --- | --- | --- | --- |\n"
     for q in qs:

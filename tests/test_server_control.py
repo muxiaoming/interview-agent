@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from interview_agent import store
 from interview_agent.server import _recent, create_app
 
 
@@ -42,6 +43,26 @@ class TestWebConsole(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("报告", r.text)
         self.assertNotIn("Swagger UI", r.text)
+
+    def test_report_doc_is_rendered_html(self) -> None:
+        sess = store.create(self.root, company="测试公司", role="后端", round_="一面")
+        (sess.dir / "06_综合复盘.md").write_text(
+            "# 06 综合复盘\n\n| 项目 | 内容 |\n| --- | --- |\n| 公司 | 测试公司 |\n",
+            encoding="utf-8",
+        )
+        r = self.client.get(f"/session/{sess.id}/doc/06_综合复盘.md")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("<h1>06 综合复盘</h1>", r.text)
+        self.assertIn("<table>", r.text)
+        self.assertIn("测试公司", r.text)
+
+    def test_report_index_groups_by_interview(self) -> None:
+        sess = store.create(self.root, company="测试公司", role="后端", round_="一面")
+        (sess.dir / "02_归一化转录.md").write_text("# 02\n\n问题", encoding="utf-8")
+        r = self.client.get("/docs")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("测试公司", r.text)
+        self.assertIn("02 问答实录", r.text)
 
     def test_unregistered_recording_can_be_imported(self) -> None:
         raw = self.root / "raw"

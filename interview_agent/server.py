@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import config, db, importer, manage_ui, store
 from .llm import LLM, LLMError
+from .markdown_view import render_markdown
 from .mix_audio import mix_tracks
 from .pipeline import ingest
 from .web_ui import INDEX_BODY, PAGE_CSS
@@ -211,14 +212,28 @@ def _analyze_interview(data_dir: str | Path | None, interview_id: str) -> None:
             row = conn.execute("SELECT * FROM interviews WHERE id = ?", (interview_id,)).fetchone()
         if not row:
             raise FileNotFoundError("面试记录不存在")
-        session = store.create(
-            data_dir,
-            company=row["company"],
-            role=row["role"],
-            round_=row["round"],
-            source_name=system.name,
+        session = None
+        for existing in store.list_sessions(data_dir):
+            if existing.meta.get("interview_id") == interview_id or interview_id in str(existing.meta.get("source_name") or ""):
+                if session is None or str(existing.meta.get("created_at") or "") > str(session.meta.get("created_at") or ""):
+                    session = existing
+        if session is None:
+            session = store.create(
+                data_dir,
+                company=row["company"],
+                role=row["role"],
+                round_=row["round"],
+                source_name=system.name,
+            )
+        session.meta.update(
+            {
+                "interview_id": interview_id,
+                "company": row["company"],
+                "role": row["role"],
+                "round": row["round"],
+                "source_name": system.name,
+            }
         )
-        session.meta["interview_id"] = interview_id
         store.save_meta(session)
         with db.connect(db.db_path(data_dir)) as conn:
             db.init_db(conn)
@@ -428,17 +443,30 @@ def create_app(data_dir: str | Path | None = None):
 
     @app.get("/docs", response_class=HTMLResponse)
     def docs_page():
-        rows: list[tuple[str, str, str]] = []
+        groups: list[dict] = []
         for session in store.list_sessions(data_dir):
-            for path in sorted(session.dir.glob("*.md")):
-                rows.append(
-                    (
-                        session.id,
-                        path.name,
-                        f"/session/{urllib.parse.quote(session.id)}/files/{urllib.parse.quote(path.name)}",
-                    )
-                )
-        return HTMLResponse(manage_ui.docs_page(rows))
+            docs = [
+                (path.name, f"/session/{urllib.parse.quote(session.id)}/doc/{urllib.parse.quote(path.name)}")
+                for path in sorted(session.dir.glob("*.md"))
+            ]
+            if not docs:
+                continue
+            meta = session.meta
+            subtitle_parts = [meta.get("role") or "未填写岗位", meta.get("round") or "未填写轮次"]
+            if meta.get("company"):
+                title = meta["company"]
+            else:
+                title = "未填写公司"
+            groups.append(
+                {
+                    "sid": session.id,
+                    "title": title,
+                    "subtitle": " · ".join(subtitle_parts) + f" · {session.id}",
+                    "date": (meta.get("created_at") or "")[:16].replace("T", " "),
+                    "docs": docs,
+                }
+            )
+        return HTMLResponse(manage_ui.docs_page(groups))
 
     @app.get("/api/status")
     def api_status():
@@ -620,7 +648,7 @@ def create_app(data_dir: str | Path | None = None):
 
         links = []
         for p in sorted(s.dir.glob("*.md")):
-            url = f"/session/{urllib.parse.quote(s.id)}/files/{urllib.parse.quote(p.name)}"
+            url = f"/session/{urllib.parse.quote(s.id)}/doc/{urllib.parse.quote(p.name)}"
             links.append(f'<div class="file"><a href="{url}">{html.escape(p.name)}</a></div>')
 
         audio_rows = []
@@ -657,6 +685,25 @@ def create_app(data_dir: str | Path | None = None):
         </div>"""
         return _page("分析完成", body)
 
+    @app.get("/session/{sid}/doc/{name}", response_class=HTMLResponse)
+    def session_doc(sid: str, name: str):
+        try:
+            s = store.load(data_dir, sid)
+        except FileNotFoundError:
+            raise HTTPException(404, "会话不存在")
+        if Path(name).name != name or not name.lower().endswith(".md"):
+            raise HTTPException(404, "文件不存在")
+        target = (s.dir / name).resolve()
+        if s.dir.resolve() not in target.parents or not target.is_file():
+            raise HTTPException(404, "文件不存在")
+        docs = [
+            (p.name, f"/session/{urllib.parse.quote(s.id)}/doc/{urllib.parse.quote(p.name)}")
+            for p in sorted(s.dir.glob("*.md"))
+        ]
+        content = render_markdown(target.read_text(encoding="utf-8"))
+        meta = {**s.meta, "id": s.id}
+        return HTMLResponse(manage_ui.doc_page(meta, docs, name, content))
+
     @app.get("/session/{sid}/files/{name}")
     def session_file(sid: str, name: str):
         try:
@@ -680,11 +727,9 @@ def create_app(data_dir: str | Path | None = None):
               <p><a href="/">← 返回录音首页</a></p></div></div>"""
             return _page("跨场分析", body)
         text = p.read_text(encoding="utf-8")
-        body = f"""<div class="shell"><div class="card" style="margin-top:24px">
-          <h1 style="font-size:30px">跨场共性分析</h1>
-          <pre>{html.escape(text)}</pre>
-          <p><a href="/cross/file">查看原始 Markdown</a> · <a href="/">← 返回录音首页</a></p></div></div>"""
-        return _page("跨场分析", body)
+        body = f"""<div class="page-head"><div><h1>跨场共性分析</h1><div class="muted">多场面试的共性、趋势和训练计划</div></div><a class="btn" href="/docs">返回报告</a></div>
+<div class="card pad"><div class="doc-actions"><a class="btn small ghost" href="/cross/file">下载原始 Markdown</a></div><article class="md">{render_markdown(text)}</article></div>"""
+        return manage_ui._shell("跨场分析", body, "cross")
 
     @app.get("/cross/file")
     def cross_file():
