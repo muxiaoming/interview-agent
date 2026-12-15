@@ -26,7 +26,7 @@ class TestWebConsole(unittest.TestCase):
     def test_index_has_controls(self) -> None:
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        for text in ("开始录音", "停止录音", "设备自检", "最近录音", "生成复盘"):
+        for text in ("开始录音", "停止录音", "设备自检", "最近录音", "录音库", "原始录音"):
             self.assertIn(text, r.text)
 
     def test_status_shape(self) -> None:
@@ -35,6 +35,40 @@ class TestWebConsole(unittest.TestCase):
         data = r.json()
         self.assertIsNone(data["job"])
         self.assertIn("recent", data)
+
+    def test_docs_is_report_page_not_swagger(self) -> None:
+        r = self.client.get("/docs")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("报告", r.text)
+        self.assertNotIn("Swagger UI", r.text)
+
+    def test_unregistered_recording_can_be_imported(self) -> None:
+        raw = self.root / "raw"
+        raw.mkdir(parents=True, exist_ok=True)
+        prefix = "20261214_160000"
+        for kind in ("system", "mic"):
+            path = raw / f"{prefix}.{kind}.000.wav"
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes(b"\x00\x00" * 1600)
+        page = self.client.get("/recordings")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("入库并打开", page.text)
+        r = self.client.post(f"/recordings/{prefix}/import")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(prefix, r.text)
+        review = "面试官水平不错，但我应该是无了"
+        edited = self.client.post(
+            f"/interviews/{prefix}/edit",
+            data={"self_review": review},
+        )
+        self.assertEqual(edited.status_code, 200)
+        self.assertIn(review, edited.text)
+        self.assertIn(review, self.client.get("/sessions").text)
+        again = self.client.post(f"/recordings/{prefix}/import")
+        self.assertEqual(again.status_code, 200)
 
     def test_record_start_requires_consent(self) -> None:
         r = self.client.post("/api/record/start", data={})

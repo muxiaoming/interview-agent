@@ -7,3 +7,6 @@ __pycache__/
 .hf-cache2/
 data/
 tests/.tmp/
+.pytest_cache/
+pytest-of-*/
+.tools/

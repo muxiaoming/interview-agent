@@ -275,7 +275,9 @@ INDEX_BODY = """
     </a>
     <nav class="nav" aria-label="页面导航">
       <a href="#recent">最近录音</a>
-      <a href="#sessions">会话</a>
+      <a href="/sessions">录音库</a>
+      <a href="/recordings">原始录音</a>
+      <a href="/docs">报告</a>
       <a href="/cross">跨场分析</a>
       <span class="privacy"><span class="privacy-dot"></span>只在本机运行</span>
     </nav>
@@ -324,7 +326,7 @@ INDEX_BODY = """
           <ol class="steps">
             <li><span class="step-num">1</span><span>让如流/会议播放声音，点一次 <b>设备自检</b>。</span></li>
             <li><span class="step-num">2</span><span>确认“对方”和“我”都有电平，再点 <b>开始录音</b>。</span></li>
-            <li><span class="step-num">3</span><span>面试结束点停止；第一条展开后可直接试听，或点“生成复盘”转写分析。</span></li>
+            <li><span class="step-num">3</span><span>面试结束点停止；第一条展开后可直接试听。要分析，到“录音库”打开这场面试。</span></li>
           </ol>
         </div>
         <div class="side-card">
@@ -338,7 +340,7 @@ INDEX_BODY = """
     <section class="section-card" id="recent">
       <div class="section-head">
         <h2>最近录音</h2>
-        <span class="muted">展开试听，或直接生成复盘</span>
+        <span class="muted">展开试听；分析在录音库的面试详情里</span>
       </div>
       <div class="recent-list" id="recent-list">
         <div class="empty">加载中…</div>
@@ -601,25 +603,6 @@ INDEX_BODY = """
 
       const actions = document.createElement("div");
       actions.className = "rec-actions";
-      const analyze = document.createElement("button");
-      analyze.className = "btn small primary";
-      analyze.type = "button";
-      analyze.textContent = "生成复盘";
-      analyze.disabled = !(row.system_files && row.mic_files);
-      analyze.title = analyze.disabled ? "需要同时有对方和我的音轨" : "合并两轨并开始本地转写分析";
-      analyze.addEventListener("click", async () => {
-        analyze.disabled = true;
-        analyze.textContent = "正在合并…";
-        try {
-          const job = await post("/api/record/analyze", {prefix: row.name});
-          toast("已开始生成复盘，正在转写…");
-          location.href = job.url;
-        } catch (e) {
-          analyze.disabled = false;
-          analyze.textContent = "生成复盘";
-          toast(e.message || String(e));
-        }
-      });
       const verify = document.createElement("button");
       verify.className = "btn small ghost";
       verify.type = "button";
@@ -641,7 +624,6 @@ INDEX_BODY = """
           verify.disabled = false;
         }
       });
-      actions.appendChild(analyze);
       actions.appendChild(verify);
       actions.appendChild(result);
       body.appendChild(actions);

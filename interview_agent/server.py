@@ -18,13 +18,15 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from . import config, store
+from . import config, db, importer, manage_ui, store
 from .mix_audio import mix_tracks
 from .pipeline import ingest
 from .web_ui import INDEX_BODY, PAGE_CSS
 
 JOB_Q: queue.Queue = queue.Queue()
 _LOCK = threading.Lock()
+_ANALYZING: set[str] = set()
+_ANALYZE_LOCK = threading.Lock()
 _STATE: dict = {
     "job": None,          # None / probe / recording / stopping
     "out": None,          # 录音前缀
@@ -182,6 +184,66 @@ def _recent(data_dir: str | Path | None, limit: int = 10, exclude: str | None = 
     return rows
 
 
+def _docs_for_interview(data_dir: str | Path | None, interview_id: str) -> list[tuple[str, str]]:
+    docs: list[tuple[str, str]] = []
+    for session in store.list_sessions(data_dir):
+        source = str(session.meta.get("source_name") or "")
+        linked = str(session.meta.get("interview_id") or "")
+        if interview_id not in source and interview_id != linked:
+            continue
+        for path in sorted(session.dir.glob("*.md")):
+            docs.append((session.id, path.name))
+    return docs
+
+
+def _analyze_interview(data_dir: str | Path | None, interview_id: str) -> None:
+    """转写一场已入库的面试，并在结束后把状态写回 SQLite。"""
+    raw = _raw(data_dir)
+    system = raw / f"{interview_id}.system.full.wav"
+    mic = raw / f"{interview_id}.mic.full.wav"
+    try:
+        if not system.exists() or not mic.exists():
+            raise FileNotFoundError("缺少整场 system/mic 文件")
+        row = None
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            row = conn.execute("SELECT * FROM interviews WHERE id = ?", (interview_id,)).fetchone()
+        if not row:
+            raise FileNotFoundError("面试记录不存在")
+        session = store.create(
+            data_dir,
+            company=row["company"],
+            role=row["role"],
+            round_=row["round"],
+            source_name=system.name,
+        )
+        session.meta["interview_id"] = interview_id
+        store.save_meta(session)
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            db.update_interview_status(conn, interview_id, "transcribing")
+        ingest(
+            system_track=system,
+            mic_track=mic,
+            company=row["company"],
+            role=row["role"],
+            round_=row["round"],
+            data_dir=data_dir,
+            use_llm=False,
+            session_id=session.id,
+        )
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            db.update_interview_status(conn, interview_id, "done")
+    except Exception:
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            db.update_interview_status(conn, interview_id, "failed")
+    finally:
+        with _ANALYZE_LOCK:
+            _ANALYZING.discard(interview_id)
+
+
 def _probe_view(payload: dict) -> dict:
     selected = payload.get("selected") or {}
     result = payload.get("result") or {}
@@ -263,7 +325,7 @@ def create_app(data_dir: str | Path | None = None):
     from fastapi import FastAPI, File, Form, HTTPException, UploadFile
     from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-    app = FastAPI(title="面试录音复盘")
+    app = FastAPI(title="面试录音复盘", docs_url=None, redoc_url=None, openapi_url=None)
     _start_worker()
 
     @app.get("/", response_class=HTMLResponse)
@@ -281,6 +343,92 @@ def create_app(data_dir: str | Path | None = None):
             )
         table = "".join(rows) or '<tr><td colspan="2" class="muted">还没有会话</td></tr>'
         return _page("面试录音", INDEX_BODY.replace("<!--SESSIONS-->", table))
+
+    @app.get("/sessions", response_class=HTMLResponse)
+    def sessions_page():
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            rows = db.list_interviews(conn)
+        counts = {row["id"]: len(_docs_for_interview(data_dir, row["id"])) for row in rows}
+        return HTMLResponse(manage_ui.sessions_page(rows, counts))
+
+    @app.get("/interviews/{iid}", response_class=HTMLResponse)
+    def interview_page(iid: str):
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            row = conn.execute("SELECT * FROM interviews WHERE id = ?", (iid,)).fetchone()
+            if not row:
+                raise HTTPException(404, "找不到这场面试")
+            recordings = db.list_recordings(conn, iid)
+        return HTMLResponse(manage_ui.interview_page(row, recordings, _docs_for_interview(data_dir, iid)))
+
+    @app.post("/interviews/{iid}/edit")
+    def interview_edit(
+        iid: str,
+        company: str = Form(""),
+        role: str = Form(""),
+        round: str = Form(""),
+        self_review: str = Form(""),
+    ):
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            if not conn.execute("SELECT 1 FROM interviews WHERE id = ?", (iid,)).fetchone():
+                raise HTTPException(404, "找不到这场面试")
+            db.update_interview_meta(conn, iid, company, role, round)
+            db.update_interview_review(conn, iid, self_review)
+        return RedirectResponse(f"/interviews/{urllib.parse.quote(iid)}", status_code=303)
+
+    @app.post("/interviews/{iid}/analyze")
+    def interview_analyze(iid: str):
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            if not conn.execute("SELECT 1 FROM interviews WHERE id = ?", (iid,)).fetchone():
+                raise HTTPException(404, "找不到这场面试")
+        with _ANALYZE_LOCK:
+            if iid in _ANALYZING:
+                raise HTTPException(409, "这场面试正在分析")
+            _ANALYZING.add(iid)
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            db.update_interview_status(conn, iid, "transcribing")
+        threading.Thread(target=_analyze_interview, args=(data_dir, iid), daemon=True).start()
+        return RedirectResponse(f"/interviews/{urllib.parse.quote(iid)}", status_code=303)
+
+    @app.get("/recordings", response_class=HTMLResponse)
+    def recordings_page():
+        views = _recent(data_dir, limit=200)
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            linked = {row["id"] for row in db.list_interviews(conn)}
+        return HTMLResponse(manage_ui.recordings_page(views, linked))
+
+    @app.post("/recordings/{name}/import")
+    def recording_import(name: str):
+        if not name or Path(name).name != name or any(ch in name for ch in ("/", "\\")):
+            raise HTTPException(400, "非法录音名")
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            exists = conn.execute("SELECT 1 FROM interviews WHERE id = ?", (name,)).fetchone()
+        if not exists:
+            try:
+                importer.import_recording(data_dir, name)
+            except (FileNotFoundError, ValueError) as exc:
+                raise HTTPException(400, str(exc)) from exc
+        return RedirectResponse(f"/interviews/{urllib.parse.quote(name)}", status_code=303)
+
+    @app.get("/docs", response_class=HTMLResponse)
+    def docs_page():
+        rows: list[tuple[str, str, str]] = []
+        for session in store.list_sessions(data_dir):
+            for path in sorted(session.dir.glob("*.md")):
+                rows.append(
+                    (
+                        session.id,
+                        path.name,
+                        f"/session/{urllib.parse.quote(session.id)}/files/{urllib.parse.quote(path.name)}",
+                    )
+                )
+        return HTMLResponse(manage_ui.docs_page(rows))
 
     @app.get("/api/status")
     def api_status():

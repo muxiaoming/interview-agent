@@ -248,7 +248,7 @@ def main() -> int:
     p.add_argument("--round", default="")
     p.add_argument("--session-id", default=None, help="复用已创建的会话目录（内部/异步用）")
     p.add_argument("--data-dir", default=None)
-    p.add_argument("--model", default="small", help="faster-whisper 模型：tiny/base/small/medium/large-v3")
+    p.add_argument("--model", default=None, help="faster-whisper 模型：tiny/base/small/medium/large-v3（默认 large-v3，可用环境变量 INTERVIEW_ASR_MODEL 覆盖）")
     p.add_argument("--split", action="store_true", help="单轨手机录音：按说话人时间段生成 audio/system|mic|mixed.wav")
     p.add_argument("--no-llm", action="store_true")
     p.set_defaults(func=cmd_ingest)

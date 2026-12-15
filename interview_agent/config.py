@@ -32,6 +32,7 @@ def _load_dotenv() -> None:
 _load_dotenv()
 
 DEFAULT_DATA_DIR = Path(os.environ.get("INTERVIEW_DATA_DIR", ROOT / "data")).expanduser()
+DEFAULT_ASR_MODEL = os.environ.get("INTERVIEW_ASR_MODEL", "large-v3")
 
 
 def data_dir(override: str | Path | None = None) -> Path:

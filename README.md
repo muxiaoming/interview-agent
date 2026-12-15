@@ -20,20 +20,52 @@
    - **2. 开始录音**：面试开始前点，录音会一直进行；
    - **停止录音**：面试结束点；
    - **试听**：停止后“最近录音”第一条会自动展开，直接播放/下载；其他录音点开也能试听；
-   - **生成复盘**：同一行的按钮会合并两轨并开始本地转写，生成三份稿和分析；不需要手动找文件；
-   - **校验**：确认双轨有时长、有声音。
+   - **校验**：确认双轨有时长、有声音；
+   - **分析**：到 `/sessions` 打开这场面试，在详情页点“转写并分析”。主页只负责录音，不再放分析按钮。
 
 > 录音窗口（命令行窗口）不要关，关掉就停止本地服务。
 > 默认会打开 `http://127.0.0.1:8765`；默认只监听本机，手机不能直接访问。需要手机上传时看第 4 节。
 > 只有一个入口：`start.cmd`。旧版 `probe.cmd` / `record.cmd` / `verify.cmd` / `run.cmd` 已移除；需要命令行时看第 5 节。
 
 **换另一台 Windows 电脑（GitHub 下载/克隆后）**：
-双击 `start.cmd` 即可；首次会联网装依赖，第一次转写会下载 faster-whisper 模型。
+双击 `start.cmd` 即可；首次会联网装依赖。
+默认转写模型是 `large-v3`（约 3.1 GB）。推荐先下载到项目内，避免 Hugging Face 直连卡住：
+
+```powershell
+\.venv\Scripts\python.exe scripts\download_model.py
+```
+
+下载完成后会放到 `data/models/faster-whisper-large-v3/`，程序会自动优先使用它。
+有 NVIDIA GPU 时再装可选依赖（不装会自动用 CPU，慢但能跑）：
+
+```powershell
+\.venv\Scripts\python.exe -m pip install -r requirements-gpu.txt
+```
+
+程序会自动检测 CUDA/cuBLAS/cuDNN；检测失败时回退 CPU，不需要改配置。环境变量 `INTERVIEW_ASR_MODEL` / `INTERVIEW_ASR_DEVICE` 可覆盖默认值（例如 `small`、`cpu`）。
 不要上传 `.venv/`、`data/`、`.hf-cache2/`、`.uv-cache/`；这些已在 `.gitignore` 里。
 不要把网页单独放到 GitHub Pages：录音需要本机 Python 访问 Windows 音频设备，必须在这台电脑上跑 `start.cmd`。
 
 > 如果自动安装 Python 失败，通常是网络/代理或公司策略拦截；按窗口提示手动安装 Python 3.12（勾选 **Add python.exe to PATH**）再双击。
 > 如果安装依赖失败，检查网络/代理；uv 缓存权限问题可用 `set UV_CACHE_DIR=%CD%\.uv-cache`。
+
+## 0.1 录音库与报告管理
+
+启动后除了 `/` 录音页，还有三个管理入口：
+
+- **`/sessions` 录音库**：每场面试一行，显示公司/岗位/轮次、状态、录音文件数和报告数；点进去可以试听分轨、改名、看报告、点“转写并分析”。
+- **`/recordings` 原始录音**：列出 `data/raw/` 里所有录音，包括还没生成面试会话的文件。
+- **`/docs` 报告**：列出所有会话目录里的 Markdown 报告。
+
+结构化索引在 `data/interviews.db`（六张表：interviews、recordings、questions、findings、actions、memories）；原始音频、转写全文和报告仍留在文件里，数据库只保存路径和查询字段。
+
+已有原始录音首次入库：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\import_real.py
+```
+
+当前两场真实面试的验收口径：`2 interviews / 22 recordings`（18 个原始分轨 + 4 个派生 full），无孤儿、无重复路径。
 
 ---
 
@@ -305,7 +337,9 @@ interview-agent/
 - 单轨手机录音的说话人分离是启发式，问答配对可能出错；双轨最稳；
 - 规则版对“答得对不对”的判断是粗粒度的，真正的语义质量靠 LLM；
 - 停顿按转写分段的间隔估算，ASR 把长句合并时会低估停顿；
-- 中文转写建议 `--model medium` 或 `large-v3`，`small` 更快但错字多；
+- 默认中文转写用 `large-v3` + 自动 GPU；`small` 更快但错字多，可用 `--model small` 或 `INTERVIEW_ASR_MODEL=small` 强制切换；
+- 双轨转写会自动删除 mic 里串入的面试官原话（与 system 文本相似且时间重叠），避免同一问题被当成本人的回答；
+- 转写启用词级时间戳，长段的开始/结束时间以实际词边界为准；
 - **录音探针/预检/分段已实现，并在目标 Windows 上跑过真实双轨录音；但 DSH 沙箱本身不能访问音频设备，换电脑后仍需先在网页点“设备自检”**；
 - 进程回环（T1）暂未封装，先用 OBS 做 10 秒验证；通过后再做 v0.2 helper；
 - 声学特征需要 `parselmouth`，且只对“我”的语音段提取；

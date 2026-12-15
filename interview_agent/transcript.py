@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from .textutil import count_units, fmt_ts, normalize_text
@@ -159,8 +160,82 @@ def load_transcript(path: str | Path) -> dict:
     }
 
 
-def merge_tracks(system_segments: list[dict], mic_segments: list[dict], offset_mic: float = 0.0) -> list[dict]:
-    """双轨合并：system=面试官，mic=我。"""
+def _compact_text(text: str) -> str:
+    return re.sub(r"[\s，。！？、；：,.!?;:\"'“”‘’（）()【】\[\]…—-]", "", str(text)).lower()
+
+
+def dedupe_mic_echoes(
+    system_segments: list[dict],
+    mic_segments: list[dict],
+    offset_mic: float = 0.0,
+    overlap_sec: float = 0.8,
+    ratio_threshold: float = 0.78,
+) -> tuple[list[dict], list[dict]]:
+    """删掉 mic 里串进来的面试官原话。
+
+    mic 是开放麦克风，会同步收到面试官声音；system 轨已经有同一句话时，
+    只保留 system 版本，避免同一问题被算成“我”的回答。
+    """
+    system = [
+        {
+            "start": float(s["start"]),
+            "end": float(s["end"]),
+            "text": _compact_text(s.get("text", "")),
+        }
+        for s in system_segments
+    ]
+    kept: list[dict] = []
+    removed: list[dict] = []
+    for raw in mic_segments:
+        m = {**raw, "start": float(raw["start"]) + offset_mic, "end": float(raw["end"]) + offset_mic}
+        text = _compact_text(m.get("text", ""))
+        duplicate = False
+        if len(text) >= 4:
+            overlapping: list[dict] = []
+            for s in system:
+                if len(s["text"]) < 4:
+                    continue
+                overlap = min(m["end"], s["end"]) - max(m["start"], s["start"])
+                if overlap < overlap_sec:
+                    continue
+                overlapping.append(s)
+                if text in s["text"] or s["text"] in text:
+                    duplicate = True
+                    break
+                ratio = SequenceMatcher(None, text, s["text"]).ratio()
+                # 开头常出现：麦克风先收到面试官外放，system 回环稍晚才写入；
+                # 这种“提前结束、紧贴 system 起点”的短问句可以放宽一点阈值。
+                required = ratio_threshold
+                if m["start"] < s["start"] and m["end"] <= s["end"] + 1.0 and len(text) <= 10:
+                    required = min(required, 0.65)
+                if ratio >= required:
+                    duplicate = True
+                    break
+            if not duplicate and overlapping:
+                combined = "".join(s["text"] for s in sorted(overlapping, key=lambda x: x["start"]))
+                if text in combined or combined in text:
+                    duplicate = True
+                elif SequenceMatcher(None, text, combined).ratio() >= ratio_threshold:
+                    duplicate = True
+        if duplicate:
+            removed.append(raw)
+        else:
+            kept.append(raw)
+    return kept, removed
+
+
+def merge_tracks(
+    system_segments: list[dict],
+    mic_segments: list[dict],
+    offset_mic: float = 0.0,
+    dedupe: bool = True,
+    stats: dict | None = None,
+) -> list[dict]:
+    """双轨合并：system=面试官，mic=我；默认删掉 mic 里的面试官串音。"""
+    if dedupe:
+        mic_segments, removed = dedupe_mic_echoes(system_segments, mic_segments, offset_mic)
+        if stats is not None:
+            stats["mic_echoes_removed"] = len(removed)
     merged: list[dict] = []
     for s in system_segments:
         merged.append({**s, "speaker": "interviewer", "track": "system"})

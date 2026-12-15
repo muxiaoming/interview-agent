@@ -35,7 +35,7 @@ def ingest(
     data_dir: str | Path | None = None,
     use_llm: bool = True,
     session_id: str | None = None,
-    model_size: str = "small",
+    model_size: str | None = None,
     language: str = "zh",
     split_audio: bool = False,
 ) -> store.Session:
