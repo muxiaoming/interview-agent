@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import config
 from .textutil import count_units, fmt_ts, normalize_text
+from .termfix import apply_terms
 
 SPEAKER_LABELS = {"interviewer": "面试官", "candidate": "我", "unknown": "未知"}
 
@@ -259,11 +260,14 @@ def normalize_segments(segments: list[dict]) -> tuple[list[dict], dict]:
         "repeated_phrases_collapsed": 0,
         "stutter_collapsed": 0,
         "discourse_fillers_removed": 0,
+        "term_replacements": 0,
         "units_before": 0,
         "units_after": 0,
     }
     for seg in segments:
         clean, stats = normalize_text(seg["text"])
+        clean, term_stats = apply_terms(clean)
+        stats["term_replacements"] = term_stats["term_replacements"]
         if not clean:
             clean = seg["text"]
         out.append({**seg, "text": clean})

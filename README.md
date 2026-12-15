@@ -57,6 +57,16 @@
 - **`/recordings` 原始录音**：列出 `data/raw/` 里所有录音，包括还没生成面试会话的文件。
 - **`/docs` 报告**：按面试场次分组，标题显示公司/岗位/轮次/时间；点开后是网页内渲染的可视化报告，不再直接打开 `.md` 原文。
 
+### 先转写、人工确认、再调用 AI
+
+如果担心转写术语不准、AI 分析白花钱，可以先只跑本地转写和规则整理，不调用大模型：
+
+```powershell
+.\.venv\Scripts\python.exe cli.py retranscribe --all
+```
+
+每场会归档旧的 01–06 报告，用 large-v3 重新转写，只生成 `01_原始转录.md` 和 `02_归一化转录.md`（问答实录），术语表自动修正 PgSQL、Agent、ES、JS、MinerU 等常见误转，状态变为“待确认转写”。打开这场面试的 02，确认文字没问题后点“确认转写稿”，再点“生成 AI 复盘”；未确认时分析接口会拒绝调用大模型。旧报告在会话的 `archive/before_retranscribe_*` 里，确认不要后可删。
+
 结构化索引在 `data/interviews.db`（六张表：interviews、recordings、questions、findings、actions、memories）；原始音频、转写全文和报告仍留在文件里，数据库只保存路径和查询字段。
 
 已有原始录音首次入库：

@@ -71,9 +71,14 @@ def render_raw(meta: dict, segments: list[dict], analysis: dict) -> str:
 
 
 def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, analysis: dict) -> str:
+    draft_note = (
+        "当前是待确认的转写稿，`03 问题与回答质量` 等 AI 报告尚未生成。"
+        if norm_stats.get("draft")
+        else "相关疑点保留在 `03 问题与回答质量` 中。"
+    )
     intro = (
         "已删除：语气词（嗯/啊/呃/额/哦）、无意义重复（那个那个、就是就是）、结巴式重复。\n\n"
-        "**未改动事实**：口误与事实性错误不会被静默改写，相关疑点保留在 `03 问题与回答质量` 中。\n\n"
+        f"**未改动事实**：口误与事实性错误不会被静默改写；{draft_note}\n\n"
         "同一位说话人连续说的话已合并成完整的问题/回答；只展示有效问答，逐句原文见 `01 原始转录`。\n\n"
         f"- 清洗前字数（中文按字/英文按词）：{norm_stats.get('units_before', 0)}\n"
         f"- 清洗后字数：{norm_stats.get('units_after', 0)}\n"
@@ -81,11 +86,14 @@ def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, a
         f"- 删除口头禅（那个/这个/就是）：{norm_stats.get('discourse_fillers_removed', 0)} 处\n"
         f"- 合并重复短语：{norm_stats.get('repeated_phrases_collapsed', 0)} 处\n"
         f"- 合并结巴重复：{norm_stats.get('stutter_collapsed', 0)} 处\n"
+        f"- 技术术语修正：{norm_stats.get('term_replacements', 0)} 处\n"
         f"- AI 校正：{norm_stats.get('llm_changed', 0)} 段\n"
         f"- 归一化方式：{meta.get('normalization', 'rules')}\n"
     )
     if norm_stats.get("llm_error"):
         intro += f"\n> AI 校正失败：{_cell(norm_stats['llm_error'], 160)}\n"
+    if norm_stats.get("draft"):
+        intro += "\n> 当前仅完成转写与规则整理，**尚未调用大模型**；请人工确认 02 后再生成复盘。\n"
     body = []
     qa_turns = analysis.get("qa") or []
     if qa_turns:
@@ -378,6 +386,54 @@ def write_session_reports(sess_dir: str | Path, meta: dict, segments: list[dict]
             render_standalone_html(
                 _REPORT_TITLES.get(name, name.removesuffix(".md")),
                 subtitle or "面试复盘报告",
+                render_markdown(text),
+            ),
+            encoding="utf-8",
+        )
+        out.append(p)
+    return out
+
+
+def write_draft_reports(sess_dir: str | Path, meta: dict, segments: list[dict], norm_segments: list[dict], norm_stats: dict) -> list[Path]:
+    """只生成 01/02，不调用 LLM，也不生成 03–06。"""
+    from .analyze import categorize, pair_qa
+
+    d = Path(sess_dir)
+    qa = []
+    for pair in pair_qa(segments, display_segments=norm_segments):
+        if not pair.get("question") or not pair.get("answer") or categorize(pair["question"]) == "寒暄":
+            continue
+        qa.append(
+            {
+                "id": len(qa) + 1,
+                "start": pair["question_segments"][0]["start"],
+                "end": pair["answer_segments"][-1]["end"],
+                "question": pair["question"],
+                "answer": pair["answer"],
+            }
+        )
+    files = {
+        "01_原始转录.md": render_raw(meta, segments, {"llm_used": False}),
+        "02_归一化转录.md": render_normalized(meta, norm_segments, {**norm_stats, "draft": True}, {"qa": qa, "llm_used": False}),
+    }
+    out: list[Path] = []
+    subtitle = " · ".join(
+        part
+        for part in (
+            meta.get("company"),
+            meta.get("role"),
+            meta.get("round"),
+            (meta.get("created_at") or "")[:16].replace("T", " "),
+        )
+        if part
+    ) or "面试复盘报告"
+    for name, text in files.items():
+        p = d / name
+        p.write_text(text, encoding="utf-8")
+        p.with_suffix(".html").write_text(
+            render_standalone_html(
+                _REPORT_TITLES.get(name, name.removesuffix(".md")),
+                subtitle,
                 render_markdown(text),
             ),
             encoding="utf-8",

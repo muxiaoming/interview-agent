@@ -21,7 +21,7 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0}.muted{color:var(--m
 .table td{padding:11px 12px;border-bottom:1px solid #eef1f4;vertical-align:top}.table tr:last-child td{border-bottom:0}
 .table tr:hover td{background:#fafbfc}
 .pill{display:inline-block;border-radius:99px;padding:2px 8px;font-size:11.5px;background:#eef2f6;color:#475467;white-space:nowrap}
-.pill.recorded{background:var(--accent-soft);color:var(--accent)}.pill.done{background:#e8f5e9;color:#2e7d32}.pill.transcribing{background:#fff4e5;color:var(--warn)}
+.pill.recorded{background:var(--accent-soft);color:var(--accent)}.pill.done{background:#e8f5e9;color:#2e7d32}.pill.transcribing,.pill.transcribed{background:#fff4e5;color:var(--warn)}
 .empty{padding:26px 16px;text-align:center;color:var(--muted)}
 .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--text);font-size:13px;cursor:pointer}
@@ -72,12 +72,14 @@ def _status_label(status: str) -> str:
         "recorded": "已入库",
         "transcribing": "转写中",
         "normalizing": "整理中",
+        "transcribed": "待确认转写",
+        "confirmed": "已确认转写",
         "analyzing": "分析中",
         "reporting": "生成中",
         "done": "已完成",
         "failed": "失败",
     }
-    cls = status if status in {"recorded", "transcribing", "done"} else ""
+    cls = status if status in {"recorded", "transcribing", "transcribed", "done"} else ""
     return f'<span class="pill {cls}">{_e(labels.get(status, status or "未知"))}</span>'
 
 
@@ -144,8 +146,9 @@ def interview_page(row, recordings: list, docs: list, message: str = "") -> str:
         doc_html = '<div class="empty">还没有报告。先转写这场面试，报告会出现在这里。</div>'
     msg = f'<div class="card pad" style="border-color:#f0c36d;background:#fff9ec;margin-bottom:12px">{_e(message)}</div>' if message else ""
     busy = row["status"] in {"transcribing", "normalizing", "analyzing", "reporting"}
-    analyze_label = "分析中…" if busy else "转写并分析"
-    analyze_disabled = " disabled" if busy else ""
+    review = row["status"] == "transcribed"
+    analyze_label = "分析中…" if busy else ("请先确认转写稿" if review else "生成 AI 复盘")
+    analyze_disabled = " disabled" if (busy or review) else ""
     auto_refresh = "<script>setTimeout(() => location.reload(), 5000);</script>" if busy else ""
     noise_note = (
         '<div class="card pad" style="margin-top:14px;background:#fbfcfd">'
@@ -172,6 +175,7 @@ def interview_page(row, recordings: list, docs: list, message: str = "") -> str:
     </div></form></div>
     <div class="card pad" style="margin-top:14px"><h2>复盘分析</h2>
       <p class="muted">分析属于这场面试：先转写，再由 AI 做术语校正、问答复盘和行动清单。需要配置 LLM_API_KEY；未配置会直接报错，不会退回规则版报告。录音文件不会上传，发送给 AI 的是转写文本。</p>
+      {f'<form method="post" action="/interviews/{iid}/confirm"><p class="muted">当前是仅转写、未调用大模型的草稿。请先查看下方 02 问答实录；确认无误后再解锁 AI 复盘，避免把还没确认的文本直接交给大模型。</p><button class="btn primary" type="submit">确认转写稿</button></form>' if review else ''}
       <form method="post" action="/interviews/{iid}/analyze">
         <button class="btn primary" type="submit"{analyze_disabled}>{analyze_label}</button>
       </form>

@@ -11,7 +11,7 @@ from pathlib import Path
 from . import config
 from .textutil import slugify
 
-STATUS_STAGES = ["created", "transcribing", "normalizing", "analyzing", "reporting", "done", "failed"]
+STATUS_STAGES = ["created", "transcribing", "normalizing", "transcribed", "analyzing", "reporting", "done", "failed"]
 
 
 @dataclass

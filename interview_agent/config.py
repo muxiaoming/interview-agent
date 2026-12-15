@@ -86,3 +86,11 @@ def glossary_terms() -> list[str]:
     """领域词表，逗号/换行分隔；只用于提示 LLM，不做硬替换。"""
     raw = os.environ.get("INTERVIEW_GLOSSARY", "")
     return [x.strip() for x in re.split(r"[,，\n]", raw) if x.strip()]
+
+
+def hotwords() -> str:
+    """Whisper 热词；只用于识别偏置，默认包含常见技术面试术语。"""
+    from .termfix import hotwords as default_hotwords
+
+    raw = os.environ.get("INTERVIEW_HOTWORDS", "").strip()
+    return raw or default_hotwords()

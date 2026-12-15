@@ -411,13 +411,27 @@ def create_app(data_dir: str | Path | None = None):
             db.update_interview_review(conn, iid, self_review)
         return RedirectResponse(f"/interviews/{urllib.parse.quote(iid)}", status_code=303)
 
+    @app.post("/interviews/{iid}/confirm")
+    def interview_confirm(iid: str):
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            row = conn.execute("SELECT status FROM interviews WHERE id = ?", (iid,)).fetchone()
+            if not row:
+                raise HTTPException(404, "找不到这场面试")
+            if row["status"] == "transcribed":
+                db.update_interview_status(conn, iid, "confirmed")
+        return RedirectResponse(f"/interviews/{urllib.parse.quote(iid)}", status_code=303)
+
     @app.post("/interviews/{iid}/analyze")
     def interview_analyze(iid: str):
         ensure_ai_ready()
         with db.connect(db.db_path(data_dir)) as conn:
             db.init_db(conn)
-            if not conn.execute("SELECT 1 FROM interviews WHERE id = ?", (iid,)).fetchone():
+            row = conn.execute("SELECT status FROM interviews WHERE id = ?", (iid,)).fetchone()
+            if not row:
                 raise HTTPException(404, "找不到这场面试")
+            if row["status"] == "transcribed":
+                raise HTTPException(409, "请先确认转写稿，再生成 AI 复盘")
         with _ANALYZE_LOCK:
             if iid in _ANALYZING:
                 raise HTTPException(409, "这场面试正在分析")

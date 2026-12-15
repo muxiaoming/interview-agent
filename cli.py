@@ -127,6 +127,32 @@ def cmd_demo(args) -> int:
     return 0
 
 
+def cmd_retranscribe(args) -> int:
+    from interview_agent.retranscribe import retranscribe_session
+    from interview_agent.store import list_sessions
+
+    sids = list(args.sessions or [])
+    if args.all:
+        sids = [s.id for s in list_sessions(args.data_dir)]
+    if not sids:
+        print("[x] 需要会话 ID，或用 --all", file=sys.stderr)
+        return 2
+    failed = 0
+    for sid in sids:
+        try:
+            print(f"[..] {sid}: 重新转写（不调用大模型）…", flush=True)
+            result = retranscribe_session(args.data_dir, sid, model_size=args.model, archive=not args.no_archive)
+            print(
+                f"[ok] {sid}: {result['segments']} 段，{result['duration_sec']} 秒，"
+                f"术语替换 {result['term_replacements']}，模型 {result['model']}，LLM={result['llm_used']}",
+                flush=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"[x] {sid}: {exc}", file=sys.stderr)
+    return 1 if failed else 0
+
+
 def cmd_cross(args) -> int:
     from interview_agent.cross import run_cross
 
@@ -252,6 +278,14 @@ def main() -> int:
     p.add_argument("--split", action="store_true", help="单轨手机录音：按说话人时间段生成 audio/system|mic|mixed.wav")
     p.add_argument("--no-llm", action="store_true")
     p.set_defaults(func=cmd_ingest)
+
+    p = sub.add_parser("retranscribe", help="仅重新转写并规则整理，不调用大模型")
+    p.add_argument("sessions", nargs="*", help="会话 ID；不传则需 --all")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--model", default=None)
+    p.add_argument("--data-dir", default=None)
+    p.add_argument("--no-archive", action="store_true")
+    p.set_defaults(func=cmd_retranscribe)
 
     p = sub.add_parser("demo", help="用内置示例跑通全流程（无需音频/LLM）")
     p.add_argument("--runs", type=int, default=1)

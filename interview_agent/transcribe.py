@@ -122,6 +122,7 @@ def _run_once(
     segments, info = model.transcribe(
         str(p),
         language=language or None,
+        hotwords=config.hotwords(),
         vad_filter=True,
         word_timestamps=True,
         beam_size=5,
