@@ -17,7 +17,8 @@ def _load_dotenv() -> None:
     if not p.exists():
         return
     try:
-        for raw in p.read_text(encoding="utf-8").splitlines():
+        # Windows 记事本可能保存 BOM；utf-8-sig 否则会把第一行 key 变成 "\ufeffLLM_API_KEY"。
+        for raw in p.read_text(encoding="utf-8-sig").splitlines():
             line = raw.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
