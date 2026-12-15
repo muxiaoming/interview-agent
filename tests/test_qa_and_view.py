@@ -40,6 +40,19 @@ def test_device_check_is_not_a_question() -> None:
     assert "为什么想做后端" in pairs[0]["question"]
 
 
+def test_device_chatter_does_not_drop_self_introduction() -> None:
+    segs = [
+        _seg("interviewer", 0, 2, "我这摄像头有点问题，"),
+        _seg("interviewer", 2, 4, "还是请你先做一下自我介绍好吧。"),
+        _seg("candidate", 4, 20, "好，我叫周子齐，我有四年开发经验。"),
+    ]
+    pairs = pair_qa(segs)
+    assert len(pairs) == 1
+    assert "自我介绍" in pairs[0]["question"]
+    assert "摄像头" not in pairs[0]["question"]
+    assert "周子齐" in pairs[0]["answer"]
+
+
 def test_markdown_is_rendered_and_sanitized() -> None:
     html = render_markdown("# 标题\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<script>alert(1)</script>")
     assert "<h1>标题</h1>" in html

@@ -63,7 +63,15 @@ _SOFT_ACK_EXTRA = re.compile(r"^(我想想|让我想想|稍等|稍微等一下|�
 def _is_question(text: str) -> bool:
     text = (text or "").strip()
     if not text or _SOFT_ACK.match(text) or _DEVICE_TALK.search(text):
-        return False
+        if _DEVICE_TALK.search(text):
+            # 一次连续说话可能把“摄像头/声音”之类的设备闲聊和真正的问题
+            # 合并到同一个 turn 里；去掉设备闲聊关键字后再判断，避免把
+            # “先做一下自我介绍”这种真正的问题整段丢掉。
+            text = _DEVICE_TALK.sub("", text).strip()
+            if not text:
+                return False
+        else:
+            return False
     return bool(_QUESTION_HINT.search(text) or _QUESTION_END.search(text))
 
 
@@ -120,12 +128,27 @@ def pair_qa(segments: list[dict], display_segments: list[dict] | None = None) ->
         else:
             if not _is_question(text):
                 continue
+            question_parts = [
+                (raw_seg, shown_seg)
+                for raw_seg, shown_seg in zip(turn["raw"], turn["shown"])
+                if not (
+                    _DEVICE_TALK.search(str(shown_seg.get("text", "")))
+                    and not _QUESTION_HINT.search(
+                        _DEVICE_TALK.sub("", str(shown_seg.get("text", "")))
+                    )
+                )
+            ]
+            if not question_parts:
+                continue
             if current and current["answer_segments"]:
                 close()
             if current is None:
                 current = new_pair()
-            current["question_segments"].extend(turn["raw"])
-            current["question"] = f"{current['question']} {text}".strip()
+            current["question_segments"].extend(raw_seg for raw_seg, _ in question_parts)
+            question_text = " ".join(
+                str(shown_seg.get("text", "")) for _, shown_seg in question_parts
+            ).strip()
+            current["question"] = f"{current['question']} {question_text}".strip()
     close()
     return pairs
 

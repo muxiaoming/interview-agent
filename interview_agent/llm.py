@@ -6,6 +6,7 @@ INTERVIEW_REPORT_MODE=rules 才允许生成规则版报告。
 from __future__ import annotations
 
 import json
+import time
 import os
 import urllib.error
 import urllib.request
@@ -57,7 +58,7 @@ class LLM:
             payload["response_format"] = {"type": "json_object"}
 
         last_exc: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 req = urllib.request.Request(
                     f"{self.base_url}/chat/completions",
@@ -82,9 +83,15 @@ class LLM:
                 if json_mode and "response_format" in payload:
                     payload.pop("response_format", None)
                     continue
+                if attempt < 2:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
                 break
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
+                if attempt < 2:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
                 break
         raise LLMError(f"LLM 调用失败: {last_exc}")
 
