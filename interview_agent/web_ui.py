@@ -51,7 +51,7 @@ code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 /* 顶层布局 */
 .app { width: min(1100px, calc(100% - 40px)); margin: 0 auto; padding: 0 0 48px; }
 .topbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap;
   min-height: 68px; border-bottom: 1px solid var(--line);
 }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
@@ -64,11 +64,12 @@ code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .brand-copy { display: grid; line-height: 1.2; }
 .brand-copy strong { font-size: 15px; letter-spacing: -.01em; }
 .brand-copy small { color: var(--muted); font-size: 11px; margin-top: 3px; }
-.nav { display: flex; align-items: center; gap: 4px; }
+.nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .nav a {
   color: var(--muted); font-size: 13px; padding: 8px 10px; border-radius: 8px;
 }
 .nav a:hover { color: var(--ink); background: var(--surface); text-decoration: none; }
+.nav a.active { color: var(--accent); background: var(--accent-soft); font-weight: 700; }
 .privacy {
   display: inline-flex; align-items: center; gap: 6px; margin-left: 10px;
   color: var(--muted); font-size: 12px; white-space: nowrap;
@@ -245,9 +246,13 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
   .side { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 620px) {
-  .topbar { min-height: 58px; }
-  .nav a { display: none; }
-  .privacy { margin-left: 0; }
+  .topbar { min-height: 58px; flex-wrap: wrap; padding: 10px 0; gap: 8px; }
+  .nav { width: 100%; flex-wrap: wrap; gap: 4px; }
+  .nav a {
+    display: inline-flex; align-items: center; min-height: 36px;
+    padding: 6px 9px; border: 1px solid var(--line); background: var(--surface);
+  }
+  .privacy { margin-left: auto; }
   .record-card { padding: 20px 18px 16px; }
   .timer { font-size: 46px; margin-top: 20px; }
   .side { grid-template-columns: 1fr; }
@@ -274,7 +279,7 @@ INDEX_BODY = """
       <span class="brand-copy"><strong>面试录音</strong><small>本地 · 私密</small></span>
     </a>
     <nav class="nav" aria-label="页面导航">
-      <a href="#recent">最近录音</a>
+      <a class="active" href="/">录音</a>
       <a href="/sessions">录音库</a>
       <a href="/recordings">原始录音</a>
       <a href="/docs">报告</a>

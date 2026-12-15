@@ -253,7 +253,7 @@ def doc_page(meta: dict, docs: list[tuple[str, str]], current: str, content_html
     role = meta.get("role") or "未填写岗位"
     round_ = meta.get("round") or "未填写轮次"
     date = (meta.get("created_at") or "")[:16].replace("T", " ")
-    raw_url = f"/session/{sid}/files/{_e(current)}"
+    raw_url = f"/session/{sid}/files/{_e(current)}?download=1"
     body = f"""<div class="page-head"><div><h1>{_e(title)}</h1><div class="muted">{_e(role)} · {_e(round_)} · {_e(date)}</div></div><a class="btn" href="/docs">返回报告</a></div>
 <div class="card pad">
   <div class="doc-tabs">{''.join(tabs)}</div>

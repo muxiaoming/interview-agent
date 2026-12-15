@@ -342,6 +342,15 @@ def create_app(data_dir: str | Path | None = None):
     from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
     app = FastAPI(title="面试录音复盘", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def _fresh_html(request, call_next):
+        response = await call_next(request)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            # The UI is server-rendered; never let the browser keep an old page
+            # after a code change or a restart.
+            response.headers["Cache-Control"] = "no-store"
+        return response
     _start_worker()
 
     def ensure_ai_ready() -> None:
@@ -705,7 +714,7 @@ def create_app(data_dir: str | Path | None = None):
         return HTMLResponse(manage_ui.doc_page(meta, docs, name, content))
 
     @app.get("/session/{sid}/files/{name}")
-    def session_file(sid: str, name: str):
+    def session_file(sid: str, name: str, download: str | None = None):
         try:
             s = store.load(data_dir, sid)
         except FileNotFoundError:
@@ -715,6 +724,13 @@ def create_app(data_dir: str | Path | None = None):
             raise HTTPException(404, "文件不存在")
         if not target.exists():
             raise HTTPException(404, "文件不存在")
+        if target.suffix.lower() == ".md" and download != "1":
+            # Old bookmarks and copied links point at raw .md files. Show the
+            # rendered page instead; the explicit download link adds ?download=1.
+            return RedirectResponse(
+                f"/session/{urllib.parse.quote(sid)}/doc/{urllib.parse.quote(name)}",
+                status_code=307,
+            )
         return FileResponse(target, media_type="text/markdown; charset=utf-8" if target.suffix == ".md" else "application/json")
 
     @app.get("/cross", response_class=HTMLResponse)

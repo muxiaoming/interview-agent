@@ -56,6 +56,20 @@ class TestWebConsole(unittest.TestCase):
         self.assertIn("<table>", r.text)
         self.assertIn("测试公司", r.text)
 
+    def test_raw_markdown_link_redirects_to_rendered_page(self) -> None:
+        sess = store.create(self.root, company="测试公司", role="后端", round_="一面")
+        (sess.dir / "02_归一化转录.md").write_text("# 02 问答实录\n\n问题", encoding="utf-8")
+        raw_url = f"/session/{sess.id}/files/02_归一化转录.md"
+        r = self.client.get(raw_url, follow_redirects=False)
+        self.assertEqual(r.status_code, 307)
+        self.assertIn(f"/session/{sess.id}/doc/", r.headers["location"])
+        r = self.client.get(raw_url, follow_redirects=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("<h1>02 问答实录</h1>", r.text)
+        download = self.client.get(raw_url + "?download=1")
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("text/markdown", download.headers["content-type"])
+
     def test_report_index_groups_by_interview(self) -> None:
         sess = store.create(self.root, company="测试公司", role="后端", round_="一面")
         (sess.dir / "02_归一化转录.md").write_text("# 02\n\n问题", encoding="utf-8")
