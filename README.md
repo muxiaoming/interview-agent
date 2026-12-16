@@ -1,189 +1,81 @@
 # 面试录音复盘
 
-一个只在本地运行的面试录音与复盘工具：Windows 电脑负责双轨录音、本地转写和 AI 分析，手机只负责录下来后把文件传回电脑。
+一个本地优先的面试录音与复盘工作台：
+**Windows 双轨录音 → 本地转写 → 人工确认文本 → LLM 生成复盘报告。**
 
-目标不是“会议转写器”，而是把一场面试整理成能执行的复盘材料：
+录音留在本机；LLM 只接收文本。01/02 可以改，03–06 可以从改后的文本重新生成，不需要重新转写。
 
-- **01 原始转录**：逐段校正稿，保留时间戳和说话人；ASR 原稿留在 `transcript.raw.json`。
-- **02 问答实录**：把同一说话人的连续发言合并成完整问答，清理语气词，人工可改。
-- **03 问题与回答质量 / 04 提升清单 / 05 表达与状态分析 / 06 综合复盘**：由 AI 基于确认后的文本生成。
-- **跨场共性分析**：汇总多场面试反复出现的问题和短板。
-
-> 录音、转写和报告默认都在本机。只有 03–06 的 AI 分析会把文本发送给你配置的 LLM；音频不会发给 LLM。
+> 这是给人看的入口页。要改代码，先读 [AGENTS.md](AGENTS.md)；完整操作手册在 [docs/user-guide.md](docs/user-guide.md)。
 
 ## 快速开始
 
-### 1. 启动
+环境：Windows 10/11、Python 3.12（没有时 `start.cmd` 会尝试安装）、约 10GB 磁盘；有 NVIDIA 显卡会快很多。
 
-双击项目根目录的 `start.cmd`。首次启动会自动：
+1. 双击 `start.cmd`，浏览器打开 `http://127.0.0.1:8765`。
+2. 首页做一次“设备自检”，确认对方轨和自己的麦克风都有电平。
+3. 要生成 03–06：复制 `.env.example` 为 `.env`，填 `LLM_API_KEY`。
+4. 首次使用先下载本地转写模型：
 
-1. 找 Python 3.12 / uv；都没有时安装 Python 3.12（优先 winget，失败后用 python.org 安装包）；
-2. 创建 `.venv` 并安装依赖；
-3. 启动 `http://127.0.0.1:8765` 并打开浏览器。
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\download_model.py
+   ```
 
-第一次使用建议先下载本地转写模型（约 3.1GB）：
-
-```powershell
-.\.venv\Scripts\python.exe scripts\download_model.py
-```
-
-默认模型是 **faster-whisper large-v3**。有 NVIDIA 显卡时安装 GPU 依赖；不装会自动使用 CPU（慢但能跑）：
+GPU 加速（可选）：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-gpu.txt
 ```
 
-如果安装依赖或模型下载受网络影响，检查代理后重试。环境变量 `INTERVIEW_ASR_MODEL`、`INTERVIEW_ASR_DEVICE` 可以覆盖默认模型和设备。
+## 一次面试怎么用
 
-### 2. 配置 AI（生成 03–06 前必须）
+1. **录音**：首页开始/停止；结束后可直接试听。
+2. **转写**：只有旧报告、没有转写稿时，用 `cli.py retranscribe --all`；只转写，不调用 LLM。
+3. **人工确认**：在场次详情编辑 01/02，改术语、错字、说话人，然后确认。01 是逐段校正稿，02 是合并后的问答实录。
+4. **生成复盘**：点“重新生成 AI 报告”。它只读当前 01/02，不重新转写。
+5. **使用结果**：看 03–06；不需要的报告可删除（移到 `archive/trash_*`），01/02 不会被删。
 
-复制 `.env.example` 为 `.env`，填写 LLM 接口信息。当前默认是 **AI 报告模式**：没有配置会直接报错，不会悄悄生成规则版报告。
-
-```powershell
-Copy-Item .env.example .env
-```
-
-至少需要：
-
-```ini
-LLM_API_KEY=...
-```
-
-模型名、接口地址等按你使用的服务填写。03–06 和跨场分析都依赖 LLM；01/02、编辑和重新转写不调用 LLM。
-
-## 使用流程
-
-### 录音
-
-首页 `/` 只做录音和临时试听：
-
-- 先点“设备自检”，确认对方轨（系统声音）和自己的麦克风都有电平；
-- 勾选已获得同意的录音提示；
-- 开始录音，面试结束后停止；
-- 停止后最近一条会自动出现，可以直接播放。
-
-### 转写 → 人工确认 → AI 复盘
-
-这是推荐流程，避免把没确认的转写直接交给模型浪费钱：
-
-1. 在 `/sessions` 打开一场面试，或先用已有录音文件入库；
-2. 如果只有旧报告，运行“只重新转写”：
-
-   ```powershell
-   .\.venv\Scripts\python.exe cli.py retranscribe --all
-   ```
-
-   它只重转写并生成 01/02，不调用 LLM；
-3. 进入 01 或 02，点“编辑文本”，逐段改错字、补术语、调整说话人；
-4. 点“确认 01/02 文本”；
-5. 点“重新生成 AI 报告”。它只读当前 01/02，**不会重新转写**；
-6. 在报告页查看 03–06；不喜欢的报告可以删除，删除会移到 `archive/trash_*`，不会动音频和 01/02。
-
-命令行等价入口：
-
-```powershell
-.\.venv\Scripts\python.exe cli.py retranscribe --all   # 只转写，不调用 LLM
-.\.venv\Scripts\python.exe cli.py correct --all        # 只做两轮术语/错字校正，不生成复盘
-.\.venv\Scripts\python.exe cli.py reclean --all        # 不重转写：过滤已知幻觉 + 新词典重排 01/02
-```
-
-### 页面
+## 页面
 
 | 页面 | 用途 |
 | --- | --- |
-| `/` 工作台 | 设备自检、双轨录音、最近录音试听 |
-| `/sessions` 面试库 | 所有面试场次、状态、录音和文档数、公司/岗位/轮次搜索 |
-| `/recordings` 原始录音 | 未入库的原始文件；可“入库并打开” |
-| `/docs` 报告 | 按场次分组的 01–06 报告入口 |
-| 场次详情 | 音频、基本信息、自评、确认文本、重新转写/分析、文档列表 |
-| 文档页 | 渲染后的 Markdown、编辑 01/02、重新生成 AI 报告、删除 03–06、下载 HTML/Markdown |
-| 编辑页 | 逐段改文本和说话人；保存后重建 01/02，并把旧 AI 报告标记为过期 |
+| `/` | 设备自检、双轨录音、最近录音试听 |
+| `/sessions` | 面试库：状态、搜索、进入详情 |
+| `/recordings` | 未入库的原始录音 |
+| `/docs` | 按场次分组的 01–06 报告 |
+| 场次详情 / 文档页 | 试听、改文本、确认、重新生成、删除派生报告 |
 
-删除只对 03–06 开放；01/02 是源稿，不允许删除，只能编辑或重新转写。每次重新生成前请确认 01/02 已经人工改过；AI 不是“不会出错”的保证。
+## 结构
 
-## 文档和数据结构
+```
+录音 → 转写 → 01 逐段校正稿 / 02 问答实录
+                      ↓ 人工确认
+                  03–06 AI 报告 → 面试库 / 跨场分析
+```
 
-每场面试在 `data/sessions/<会话ID>/`：
+- **录音**：本机 WASAPI 双轨，系统声音 + 麦克风。
+- **转写**：faster-whisper large-v3，默认走本机 GPU/CPU。
+- **校正**：规则清洗 + 可选 LLM 术语/语义校正；人工编辑优先。
+- **分析**：读确认后的 01/02 生成问题质量、提升项、表达分析和综合复盘。
+- **存储**：音频/报告在文件里，索引在 SQLite（`data/interviews.db`）。
 
-| 文件 | 说明 |
-| --- | --- |
-| `01_原始转录.md` | 逐段校正稿；由 `transcript.corrected.json` 渲染，原始 ASR 在 `transcript.raw.json` |
-| `02_归一化转录.md` | 问答体：同一说话人的连续片段合并；由规则清洗 + 可选 AI 校正 |
-| `03_问题与回答质量.md` | 逐题问答、分类、风险和改进建议 |
-| `04_提升清单.md` | 优先级排序的改进动作 |
-| `05_表达与状态分析.md` | 语速、停顿、口癖等行为信号（不是心理诊断） |
-| `06_综合复盘.md` | 综合评分卡和训练计划 |
-| `transcript.raw.json` | ASR 原稿（不显示在报告页，用于追溯） |
-| `transcript.corrected.json` | 01 的结构化源 |
-| `transcript.normalized.json` | 02 的结构化源 |
-| `analysis.json` / `metrics.json` | AI 分析结果和指标 |
-| `archive/` | 重新转写前旧报告、删除的派生报告（`trash_*`） |
+## 文档
 
-`data/interviews.db` 保存面试、录音、问题、提升项等索引；`data/glossary.json` 保存术语修正候选。词库不是“全部自动采信”：人工确认/高置信词条才会用于后续校正。
+- [docs/user-guide.md](docs/user-guide.md)：完整操作手册、配置、数据说明、Qwen 对比。
+- [docs/recording.md](docs/recording.md)：录音设备、双轨、蓝牙和排障。
+- [docs/interview-day.md](docs/interview-day.md)：面试当天检查清单。
+- [AGENTS.md](AGENTS.md)：给编码 Agent 的命令、地图、硬规则和测试方式。
 
-`01` 是逐段校正稿，不是对话体；连续发言被合并成完整问答的是 `02`。要改字请优先改 01（会同步重建 02），改显示口径改 02。
+## 隐私与边界
 
-## AI 转写方案与本机实测
+- 音频不上传给 LLM；转写文本会在生成 AI 报告时发送给你配置的 LLM。
+- 录音前必须取得对方同意，遵守当地法律和公司规定。
+- 手机端通常不能内录腾讯会议；PC 双轨是主路径。
+- 当前不包含 Qwen 大模型 ASR；实测和 1.7B 的显存问题留在操作手册里。
 
-当前使用 **faster-whisper large-v3**，在 RTX 2060 6GB 上可以跑；`ctranslate2` 的 int8_float16 比直接跑 LLM 解码路径省显存。大模型 ASR（Qwen3-ASR）曾在本机测过，现已不安装、不随项目分发。
-
-同一条 90 秒系统声音样本的实测（RTX 2060 6GB，2026-12）：
-
-| 方案 | 耗时 | 显存 | 结果 |
-| --- | --- | --- | --- |
-| Qwen3-ASR-0.6B | 约 24 秒（加载约 6 秒） | 约 2.1GB，峰值约 2.7GB | 中文口语不错，但样本里术语/句子错误更多，时好时坏 |
-| faster-whisper large-v3 | 约 20 秒 | 6GB 内 | 本样本错误更少，当前采用 |
-| Qwen3-ASR-1.7B | 未在 6GB 上跑 | 全精度约 4GB 权重，需 8–12GB 才比较稳 | 6GB 容易 OOM；没有继续采用 |
-
-为什么去掉 Qwen：
-
-- 0.6B 在这个样本没有稳定优于 large-v3，额外依赖和下载成本不划算；
-- 1.7B 在 6GB 显存上不现实；批量建议 16GB 以上；
-- 不再保留 `.venv-qwen`、`models/Qwen3-ASR-0.6B`、`scripts/qwen_ab.py`，避免占硬盘和误调用。
-
-如果以后换 8GB 以上显卡，可以再单独做 A/B；不要把 Qwen 作为当前启动依赖。
-
-## 配置
-
-`.env.example` 是配置清单，常见项：
-
-- `LLM_API_KEY`、模型名、接口地址；
-- `INTERVIEW_REPORT_MODE`：默认 `ai`；只有本地调试时才显式设 `rules`；
-- `INTERVIEW_ASR_MODEL`：默认 `large-v3`；也可以改 `small` 等；
-- `INTERVIEW_ASR_DEVICE`：自动检测，或指定 `cuda` / `cpu`；
-- `ASR_COMPUTE`：默认 int8/float16 自动。
-
-## 隐私与合规
-
-- 音频、01/02 和报告在本机文件系统；
-- 03–06、术语校正提示词会发送给配置的 LLM；不要把未脱敏的音频/文本发给不可信服务；
-- 面试录音前必须告知并取得对方同意，遵守当地法律和公司政策；本工具不能替代合规判断；
-- 不要把"录音文件的默认存放位置"当隐私保护；`data/`、`.env`、模型和虚拟环境不要提交到 Git。
-
-## 已知限制
-
-- 手机端系统通常不允许普通 App 内录腾讯会议；PC 双轨/系统声音是主路径。
-- 蓝牙耳机可能切到 HFP 通话模式，导致音质下降或系统声音不可用；录音前先做设备自检。
-- 转写仍会产生同音字、术语和幻觉；01/02 需要人工确认，02 的问答合并也不能保证 100% 正确。
-- LLM 分析依赖提示词和模型，不是客观评分；结论要自己复核。
-- 首次安装 Python/依赖/模型需要网络和磁盘；Windows 双击入口是 `start.cmd`。
-
-## 开发与测试
+## 开发
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-当前测试覆盖录音、导入、会话/报告、文档编辑与删除、网页路由和 LLM 校正。最近一次结果：`69 passed`。
-
-主要文件：
-
-- `interview_agent/server.py`：FastAPI 本地控制台与任务队列；
-- `interview_agent/manage_ui.py`：面试库、报告、文档和编辑页面；
-- `interview_agent/docmgr.py`：01/02 编辑、重建 01/02、删除派生报告、重新生成 AI 报告；
-- `interview_agent/transcribe.py`、`retranscribe.py`、`correct_llm.py`：转写、重转写和术语校正；
-- `interview_agent/analyze.py`、`reports.py`、`markdown_view.py`：AI 分析、报告和 Markdown 渲染；
-- `interview_agent/web_ui.py`：首页录音台；
-- `start.cmd`：唯一启动入口。
-
-仓库只放代码和脱敏示例，不提交 `data/`、`.venv/`、`.venv-qwen/`、`models/`、`.env`、录音和报告原件。
+最近基线：`69 passed`。仓库不提交 `data/`、`.env`、模型、虚拟环境和录音原件。
