@@ -82,6 +82,12 @@ def ai_correction_enabled() -> bool:
     return raw not in {"0", "false", "no", "off"}
 
 
+def hallucination_audit_enabled() -> bool:
+    """是否对低置信度 ASR 段做 LLM 上下文幻觉审计；免费版可关闭以省调用。"""
+    raw = os.environ.get("INTERVIEW_HALLUCINATION_AUDIT", "1").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
 def glossary_terms() -> list[str]:
     """领域词表，逗号/换行分隔；只用于提示 LLM，不做硬替换。"""
     raw = os.environ.get("INTERVIEW_GLOSSARY", "")

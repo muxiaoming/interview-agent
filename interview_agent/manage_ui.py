@@ -1,217 +1,110 @@
-"""Interview / recording management pages."""
+"""面试库、报告与文档编辑页面。"""
 from __future__ import annotations
 
 import html
+import urllib.parse
 from pathlib import Path
 
 MANAGE_CSS = r"""
-:root{--bg:#f4f6f8;--card:#fff;--line:#dfe4ea;--text:#1d2733;--muted:#6b7785;--accent:#0f766e;--accent-soft:#e6f4f1;--warn:#9a6700;--danger:#b42318}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+:root{--bg:#f3f0e8;--surface:#fffdf8;--surface-2:#faf7ef;--ink:#1b211e;--muted:#67746e;--line:#e3ddd1;--accent:#0d6b5f;--accent-strong:#084f46;--accent-soft:#e6f2ee;--gold:#b8873f;--danger:#b42318;--warn:#9a5b0a;--radius:16px;--shadow:0 10px 30px rgba(35,40,34,.06)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-.topbar{height:54px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:22px;padding:0 28px;position:sticky;top:0;z-index:5}
-.brand{font-weight:700;font-size:15px;color:var(--text);display:flex;align-items:center;gap:8px}.brand-mark{width:26px;height:26px;border-radius:7px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:13px}
-.nav{display:flex;gap:18px;font-size:13px}.nav a{color:#52606d}.nav a.active{color:var(--accent);font-weight:600}
-.spacer{flex:1}.privacy{font-size:12px;color:var(--muted)}
-.wrap{max-width:1180px;margin:0 auto;padding:24px 28px 48px}
-.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:16px}
-h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0}.muted{color:var(--muted);font-size:12.5px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
-.pad{padding:16px}.table{width:100%;border-collapse:collapse;font-size:13px}
-.table th{text-align:left;color:var(--muted);font-weight:500;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
-.table td{padding:11px 12px;border-bottom:1px solid #eef1f4;vertical-align:top}.table tr:last-child td{border-bottom:0}
-.table tr:hover td{background:#fafbfc}
-.pill{display:inline-block;border-radius:99px;padding:2px 8px;font-size:11.5px;background:#eef2f6;color:#475467;white-space:nowrap}
-.pill.recorded{background:var(--accent-soft);color:var(--accent)}.pill.done{background:#e8f5e9;color:#2e7d32}.pill.transcribing,.pill.transcribed{background:#fff4e5;color:var(--warn)}
-.empty{padding:26px 16px;text-align:center;color:var(--muted)}
-.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--text);font-size:13px;cursor:pointer}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn:hover{text-decoration:none;border-color:#b8c2cc}
-.grid{display:grid;grid-template-columns:1.45fr .75fr;gap:16px}@media(max-width:850px){.grid{grid-template-columns:1fr}}
-.meta{display:grid;grid-template-columns:100px 1fr;gap:8px 12px;font-size:13px}.meta dt{color:var(--muted)}.meta dd{margin:0}
-.audio-list{display:flex;flex-direction:column;gap:7px}.audio-row{display:grid;grid-template-columns:44px 1fr 62px;align-items:center;gap:8px;border:1px solid #edf0f3;border-radius:7px;padding:7px 9px}
-.audio-row audio{width:100%;height:30px}.audio-row .dur{color:var(--muted);font-size:11.5px;text-align:right}
-.doc{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #eef1f4}.doc:last-child{border-bottom:0}
-.form-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.form-row input{min-height:34px;border:1px solid var(--line);border-radius:7px;padding:0 10px;min-width:150px;font:inherit}.form-row textarea{width:100%;min-height:72px;border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:inherit;resize:vertical}
-.report-list{display:flex;flex-direction:column;gap:12px}.report-card{padding:16px 18px}.report-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}.report-card-title{font-size:16px;font-weight:700}.report-card-sub{color:var(--muted);font-size:12.5px;margin-top:3px}
-.report-links{display:flex;gap:8px;flex-wrap:wrap}.report-links a{border:1px solid var(--line);border-radius:7px;padding:6px 10px;background:#fff;font-size:12.5px;color:#344054}.report-links a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
-.doc-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:16px 0 18px}.doc-tabs a{padding:9px 12px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;color:#52606d;font-size:13px}.doc-tabs a.active{background:#fff;border-color:var(--line);color:var(--accent);font-weight:600}.doc-tabs a:hover{text-decoration:none;color:var(--accent)}
-.doc-actions{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
-.md{font-size:15px;line-height:1.78;color:#24303d;max-width:920px}.md h1{font-size:26px;line-height:1.3;margin:0 0 18px;color:#17212b}.md h2{font-size:20px;margin:28px 0 10px;padding-bottom:6px;border-bottom:1px solid #e6ebf0;color:#17212b}.md h3{font-size:16.5px;margin:24px 0 8px;color:#1f2d3a}.md p{margin:10px 0}.md ul,.md ol{margin:10px 0;padding-left:24px}.md li{margin:4px 0}.md strong{color:#111827}.md blockquote{margin:14px 0;padding:10px 14px;border-left:4px solid var(--accent);background:#f3faf8;color:#3f4c58}.md blockquote p{margin:4px 0}.md table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px;display:block;overflow-x:auto}.md th,.md td{border:1px solid #dfe5eb;padding:8px 10px;text-align:left;vertical-align:top}.md th{background:#f4f7fa;font-weight:600;white-space:nowrap}.md tr:nth-child(even) td{background:#fafcfd}.md code{background:#f1f4f7;border-radius:4px;padding:2px 5px;font-family:Consolas,Menlo,monospace;font-size:.92em}.md pre{background:#111827;color:#e5e7eb;padding:12px 14px;border-radius:8px;overflow-x:auto}.md pre code{background:transparent;color:inherit;padding:0}.md hr{border:0;border-top:1px solid #e5eaf0;margin:22px 0}.md a{color:var(--accent);text-decoration:underline}
-@media(max-width:700px){.report-card-head{flex-direction:column}.md{font-size:14.5px}.md table{font-size:12.5px}}
+button,input,textarea,select{font:inherit}
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;align-self:start;height:100vh;padding:26px 18px 20px;background:#17211d;color:#eef3ef;display:flex;flex-direction:column;gap:28px}
+.brand{display:flex;gap:11px;align-items:center;color:#fff;font-weight:700;letter-spacing:.02em}
+.brand:hover{text-decoration:none}
+.brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--accent);color:#fff}
+.brand-mark svg{width:19px;height:19px}
+.brand small{display:block;color:#aebdb6;font-size:11px;font-weight:400;letter-spacing:0}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav a{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:10px;color:#c9d6d0;font-size:14px}
+.nav a:hover{background:rgba(255,255,255,.07);color:#fff;text-decoration:none}
+.nav a.active{background:rgba(13,107,95,.35);color:#fff;font-weight:600}
+.nav svg{width:17px;height:17px;opacity:.8}
+.rail-foot{margin-top:auto;color:#91a39b;font-size:12px;line-height:1.6;border-top:1px solid rgba(255,255,255,.1);padding-top:14px}
+.main{min-width:0;padding:30px 38px 64px}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:24px}
+.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);font-weight:700;margin-bottom:5px}
+h1{font-family:Georgia,"Songti SC","SimSun",serif;font-weight:600;font-size:30px;line-height:1.25;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:15px;margin:0 0 12px;letter-spacing:.01em}
+.sub{color:var(--muted);font-size:13px}
+.muted{color:var(--muted);font-size:12.5px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.pad{padding:20px 22px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+.btn:hover{border-color:#c8bfae;text-decoration:none;background:var(--surface-2)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.primary:hover{background:var(--accent-strong)}
+.btn.danger{color:var(--danger);border-color:#efcfc9;background:#fff8f6}.btn.danger:hover{background:#fdece8}
+.btn.small{min-height:32px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn.ghost{background:transparent}
+.btn:focus-visible,.nav a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid rgba(13,107,95,.35);outline-offset:2px}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:3px 9px;font-size:11.5px;background:#eef2ef;color:#4a5a53;white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.7}
+.pill.done{background:#e7f4ef;color:#0b6b5a}.pill.transcribed,.pill.confirmed{background:#fbf1df;color:#8a5a13}.pill.failed{background:#fdece8;color:#a8291d}
+.pill.recorded{background:#e8f1f5;color:#256079}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.search{flex:1;min-width:210px;max-width:360px;min-height:40px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:0 12px;color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px 17px}.stat b{display:block;font:600 28px/1.1 Georgia,serif;color:var(--ink)}.stat span{font-size:12px;color:var(--muted)}
+.session-list{display:grid;gap:12px}
+.session-card{display:grid;grid-template-columns:1fr auto;gap:18px;padding:19px 22px;align-items:center}
+.session-card h3{font-size:18px;margin:0 0 4px;font-family:Georgia,"Songti SC",serif;font-weight:600}
+.session-meta{display:flex;gap:8px 14px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;margin-top:8px}
+.session-side{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.empty{padding:34px 20px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed #d8d0c0;border-radius:var(--radius)}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:18px;align-items:start}
+.audio-group+.audio-group{margin-top:14px;border-top:1px solid #eee7da;padding-top:14px}
+.audio-row{display:grid;grid-template-columns:52px 1fr 58px;gap:10px;align-items:center;padding:8px 0}
+.audio-row audio{width:100%;height:34px}
+.audio-row .dur{color:var(--muted);font-size:11.5px;text-align:right;font-variant-numeric:tabular-nums}
+.audio-tag{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:3px 6px;text-align:center}
+.meta{display:grid;grid-template-columns:78px 1fr;gap:9px 12px;margin:0 0 14px;font-size:13px}.meta dt{color:var(--muted)}.meta dd{margin:0;overflow-wrap:anywhere}
+.field{display:grid;gap:5px;margin-top:10px}.field label{font-size:12px;color:var(--muted)}
+.field input,.field textarea,.field select{width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#fff;color:var(--ink)}
+.field textarea{min-height:70px;resize:vertical}
+.form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.notice{border:1px solid #e7cfa3;background:#fff8ea;color:#75521d;border-radius:12px;padding:11px 14px;margin-bottom:14px;font-size:13px}
+.notice.ok{border-color:#bfddd3;background:#eef8f4;color:#1d5f50}
+.report-list{display:grid;gap:13px}
+.report-card{padding:19px 21px}
+.report-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}
+.report-card-title{font-family:Georgia,"Songti SC",serif;font-size:18px;font-weight:600}
+.report-card-sub{color:var(--muted);font-size:12.5px;margin-top:3px}
+.report-links{display:flex;gap:7px;flex-wrap:wrap}
+.report-links a{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff;font-size:12.5px;color:#354a41}
+.report-links a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.doc-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:22px;align-items:start}
+.doc-side{position:sticky;top:22px;display:flex;flex-direction:column;gap:3px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:9px}
+.doc-side a{padding:9px 10px;border-radius:8px;font-size:13px;color:#4d5d55}.doc-side a:hover{background:var(--surface-2);text-decoration:none}.doc-side a.active{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.doc-main{min-width:0}
+.doc-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.doc-toolbar .spacer{flex:1}
+.md{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:30px 36px;font-size:15px;line-height:1.8;color:#26322c;max-width:none}
+.md h1{font-size:29px;margin:0 0 20px}.md h2{font-size:21px;margin:30px 0 11px;padding-bottom:7px;border-bottom:1px solid #eee7da;font-family:Georgia,"Songti SC",serif}.md h3{font-size:17px;margin:24px 0 8px}
+.md p{margin:11px 0}.md ul,.md ol{margin:10px 0;padding-left:24px}.md li{margin:5px 0}.md strong{color:#151c18}
+.md blockquote{margin:16px 0;padding:12px 16px;border-left:3px solid var(--accent);background:#f1f8f5;border-radius:0 10px 10px 0;color:#40534b}
+.md table{width:100%;border-collapse:collapse;margin:16px 0;font-size:13.5px;display:block;overflow-x:auto}
+.md th,.md td{border:1px solid #e5dece;padding:9px 11px;text-align:left;vertical-align:top}.md th{background:#f7f3e9;font-weight:600;white-space:nowrap}.md tr:nth-child(even) td{background:#fcfaf4}
+.md code{background:#f0ede4;border-radius:4px;padding:2px 5px;font-family:ui-monospace,Consolas,monospace;font-size:.92em}
+.md pre{background:#17211d;color:#e7eee9;padding:14px 16px;border-radius:10px;overflow-x:auto}.md pre code{background:transparent;color:inherit;padding:0}
+.md hr{border:0;border-top:1px solid #ebe4d6;margin:24px 0}.md a{color:var(--accent);text-decoration:underline}
+.editor{display:flex;flex-direction:column;gap:9px}
+.seg{display:grid;grid-template-columns:92px 112px minmax(0,1fr);gap:10px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.seg .ts{font:12px ui-monospace,Consolas,monospace;color:var(--muted);padding-top:9px}
+.seg select{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 6px;background:#fff;font-size:12px}
+.seg textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;background:#fff;line-height:1.65}
+.savebar{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(243,240,232,.94);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px}
+.savebar .spacer{flex:1}
+@media(max-width:960px){.app{grid-template-columns:1fr}.rail{position:sticky;top:0;z-index:20;height:auto;padding:10px 14px;flex-direction:row;align-items:center;gap:10px;overflow-x:auto}.rail .brand{flex:0 0 auto}.rail .brand small,.rail-foot{display:none}.nav{flex-direction:row;gap:2px;flex-wrap:nowrap}.nav a{white-space:nowrap;padding:8px 10px;font-size:13px}.main{padding:22px 16px 50px}.grid,.doc-layout{grid-template-columns:1fr}.doc-side{position:static;flex-direction:row;flex-wrap:wrap}.stats{grid-template-columns:repeat(2,1fr)}.session-card{grid-template-columns:1fr}.session-side{align-items:flex-start}.md{padding:20px 17px}.page-head{align-items:flex-start;flex-direction:column}.seg{grid-template-columns:1fr;gap:6px}.seg .ts{padding-top:0}.audio-row{grid-template-columns:42px 1fr 48px}}
 """
 
 
 def _e(value: object) -> str:
     return html.escape(str(value if value is not None else ""))
-
-
-def _shell(title: str, body: str, active: str = "sessions") -> str:
-    def nav(key: str, href: str, label: str) -> str:
-        return f'<a class="{"active" if key == active else ""}" href="{href}">{label}</a>'
-
-    return f"""<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{_e(title)}</title><style>{MANAGE_CSS}</style></head>
-<body>
-<header class="topbar">
-  <a class="brand" href="/"><span class="brand-mark">录</span>面试录音复盘</a>
-  <nav class="nav">
-    {nav("record", "/", "录音")}
-    {nav("sessions", "/sessions", "录音库")}
-    {nav("recordings", "/recordings", "原始录音")}
-    {nav("docs", "/docs", "报告")}
-    {nav("cross", "/cross", "跨场分析")}
-  </nav>
-  <span class="spacer"></span><span class="privacy">只在本机运行</span>
-</header>
-<main class="wrap">{body}</main></body></html>"""
-
-
-def _status_label(status: str) -> str:
-    labels = {
-        "recorded": "已入库",
-        "transcribing": "转写中",
-        "normalizing": "整理中",
-        "transcribed": "待确认转写",
-        "confirmed": "已确认转写",
-        "analyzing": "分析中",
-        "reporting": "生成中",
-        "done": "已完成",
-        "failed": "失败",
-    }
-    cls = status if status in {"recorded", "transcribing", "transcribed", "done"} else ""
-    return f'<span class="pill {cls}">{_e(labels.get(status, status or "未知"))}</span>'
-
-
-def sessions_page(rows: list, doc_counts: dict[str, int] | None = None) -> str:
-    doc_counts = doc_counts or {}
-    body_rows = []
-    for row in rows:
-        iid = row["id"]
-        docs = doc_counts.get(iid, 0)
-        review = str(row["self_review"] or "").strip()
-        review_html = (
-            f'<span class="muted">{_e(review[:56])}{"…" if len(review) > 56 else ""}</span>'
-            if review
-            else '<span class="muted">未填写</span>'
-        )
-        body_rows.append(
-            f"""<tr>
-<td><a href="/interviews/{_e(iid)}"><strong>{_e(row["company"] or "未填写公司")}</strong></a><div class="muted">{_e(row["role"] or "未填写岗位")} · {_e(row["round"] or "未填写轮次")}</div></td>
-<td>{_e((row["created_at"] or "")[:16].replace("T", " "))}</td>
-<td>{review_html}</td>
-<td>{_status_label(row["status"])}</td>
-<td>{int(row["recording_count"] or 0)}</td>
-<td>{int(docs)}</td>
-</tr>"""
-        )
-    if body_rows:
-        table = f"""<div class="card"><table class="table">
-<thead><tr><th>面试</th><th>时间</th><th>自评</th><th>状态</th><th>录音文件</th><th>报告</th></tr></thead>
-<tbody>{''.join(body_rows)}</tbody></table></div>"""
-    else:
-        table = '<div class="card empty">还没有面试。先录一场，或运行导入脚本。</div>'
-    body = f"""<div class="page-head"><div><h1>录音库</h1><div class="muted">一场面试一条记录；原始分轨、转写和报告都挂在这里。</div></div><a class="btn primary" href="/">录一场</a></div>
-<div class="toolbar"><span class="muted">共 {len(rows)} 场</span></div>
-{table}"""
-    return _shell("录音库", body, "sessions")
-
-
-def interview_page(row, recordings: list, docs: list, message: str = "") -> str:
-    iid = _e(row["id"])
-    groups: dict[str, list] = {"system": [], "mic": [], "full": []}
-    for r in recordings:
-        groups.setdefault(r["kind"], []).append(r)
-    blocks = []
-    for kind, label in (("full", "整场录音（全程分轨）"), ("system", "对方（system 分段）"), ("mic", "我（mic 分段）")):
-        items = groups.get(kind, [])
-        if not items:
-            continue
-        rows_html = []
-        for r in items:
-            path = Path(r["path"])
-            url = "/media/raw/" + html.escape(path.name, quote=True)
-            rows_html.append(
-                f"""<div class="audio-row"><span class="pill">{_e(path.name.split('.')[-2] if '.' in path.name else '')}</span>
-<div><audio controls preload="none" src="{url}"></audio><div class="muted">{_e(path.name)}</div></div>
-<span class="dur">{float(r["duration_sec"] or 0):.1f}s</span></div>"""
-            )
-        blocks.append(f"<div class='pad' style='padding-bottom:0'><h2>{_e(label)}</h2></div><div class='pad audio-list'>{''.join(rows_html)}</div>")
-    if docs:
-        doc_html = "".join(
-            f'<div class="doc"><a href="/session/{_e(d[0])}/doc/{_e(d[1])}">{_e(_doc_label(d[1]))}</a><span class="muted">{_e(d[1])}</span></div>'
-            for d in docs
-        )
-    else:
-        doc_html = '<div class="empty">还没有报告。先转写这场面试，报告会出现在这里。</div>'
-    msg = f'<div class="card pad" style="border-color:#f0c36d;background:#fff9ec;margin-bottom:12px">{_e(message)}</div>' if message else ""
-    busy = row["status"] in {"transcribing", "normalizing", "analyzing", "reporting"}
-    review = row["status"] == "transcribed"
-    analyze_label = "分析中…" if busy else ("请先确认转写稿" if review else "生成 AI 复盘")
-    analyze_disabled = " disabled" if (busy or review) else ""
-    auto_refresh = "<script>setTimeout(() => location.reload(), 5000);</script>" if busy else ""
-    noise_note = (
-        '<div class="card pad" style="margin-top:14px;background:#fbfcfd">'
-        '<div class="muted">为什么对方轨会有杂音/没听过的声音：system 轨录的是电脑“所有系统声音”'
-        '（会议、网页、通知、其他 App 都会进来），不是只录会议；麦克风轨还会收到房间声和扬声器漏音。'
-        '要更干净，需要在录音时静音其他 App、通知，并让会议输出和回环设备一致。</div></div>'
-    )
-    body = f"""{msg}<div class="page-head"><div><h1>{_e(row["company"] or "未填写公司")}</h1><div class="muted">{_e(row["role"] or "未填写岗位")} · {_e(row["round"] or "未填写轮次")} · {iid}</div></div><a class="btn" href="/sessions">返回录音库</a></div>
-<div class="grid">
-  <div><div class="card">{''.join(blocks) or '<div class="empty">没有登记录音</div>'}</div>{noise_note}</div>
-  <div>
-    <div class="card pad"><h2>基本信息</h2><dl class="meta">
-      <dt>状态</dt><dd>{_status_label(row["status"])}</dd>
-      <dt>同意录音</dt><dd>{'是' if row["consent"] else '否'}</dd>
-      <dt>时长</dt><dd>{float(row["duration_sec"] or 0) / 60:.1f} 分钟</dd>
-      <dt>原始目录</dt><dd>{_e(row["source_dir"])}</dd>
-    </dl>
-    <form method="post" action="/interviews/{iid}/edit"><div class="form-row">
-      <input name="company" value="{_e(row["company"])}" placeholder="公司">
-      <input name="role" value="{_e(row["role"])}" placeholder="岗位">
-      <input name="round" value="{_e(row["round"])}" placeholder="轮次">
-      <textarea name="self_review" placeholder="自己的评价：面试官水平、自己的表现、感觉结果…">{_e(row["self_review"] or "")}</textarea>
-      <button class="btn primary" type="submit">保存</button>
-    </div></form></div>
-    <div class="card pad" style="margin-top:14px"><h2>复盘分析</h2>
-      <p class="muted">分析属于这场面试：先转写，再由 AI 做术语校正、问答复盘和行动清单。需要配置 LLM_API_KEY；未配置会直接报错，不会退回规则版报告。录音文件不会上传，发送给 AI 的是转写文本。</p>
-      {f'<form method="post" action="/interviews/{iid}/confirm"><p class="muted">当前是仅转写、未调用大模型的草稿。请先查看下方 02 问答实录；确认无误后再解锁 AI 复盘，避免把还没确认的文本直接交给大模型。</p><button class="btn primary" type="submit">确认转写稿</button></form>' if review else ''}
-      <form method="post" action="/interviews/{iid}/analyze">
-        <button class="btn primary" type="submit"{analyze_disabled}>{analyze_label}</button>
-      </form>
-      {'<p class="muted" style="margin:8px 0 0">正在处理，页面每 5 秒自动刷新。</p>' if busy else ''}
-    </div>
-    <div class="card pad" style="margin-top:14px"><h2>复盘报告</h2>{doc_html}</div>
-  </div>
-</div>{auto_refresh}"""
-    return _shell(row["company"] or "面试详情", body, "sessions")
-
-
-def recordings_page(views: list[dict], linked: set[str]) -> str:
-    rows = []
-    for view in views:
-        name = view.get("name", "")
-        sys_seconds = float(view.get("system_seconds") or 0)
-        mic_seconds = float(view.get("mic_seconds") or 0)
-        warning = view.get("warning") or ""
-        if name in linked:
-            action = f'<a class="btn" href="/interviews/{_e(name)}">打开面试</a>'
-            state = '<span class="pill recorded">已入库</span>'
-        else:
-            action = (
-                f'<form method="post" action="/recordings/{_e(name)}/import" style="margin:0">'
-                f'<button class="btn" type="submit">入库并打开</button></form>'
-            )
-            state = '<span class="pill">原始文件</span>'
-        rows.append(
-            f"""<tr><td><strong>{_e(name)}</strong><div class="muted">{_e((view.get("started_at") or "")[:16].replace("T", " "))}</div></td>
-<td>{sys_seconds:.1f}s</td><td>{mic_seconds:.1f}s</td><td>{state}</td>
-<td>{_e(warning)}</td><td>{action}</td></tr>"""
-        )
-    table = f"""<div class="card"><table class="table"><thead><tr><th>录音</th><th>对方轨</th><th>我的轨</th><th>状态</th><th>提示</th><th></th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>""" if rows else '<div class="card empty">还没有原始录音。</div>'
-    body = f"""<div class="page-head"><div><h1>原始录音</h1><div class="muted">这里显示所有录音文件，包括还没有生成面试会话的场次。</div></div><a class="btn primary" href="/">录一场</a></div>
-<div class="toolbar"><span class="muted">共 {len(views)} 组原始录音</span></div>{table}"""
-    return _shell("原始录音", body, "recordings")
 
 
 def _doc_label(name: str) -> str:
@@ -226,43 +119,292 @@ def _doc_label(name: str) -> str:
     return labels.get(name, name)
 
 
+def _doc_url(sid: str, name: str) -> str:
+    return f"/session/{urllib.parse.quote(sid)}/doc/{urllib.parse.quote(name)}"
+
+
+def _shell(title: str, body: str, active: str = "sessions") -> str:
+    items = [
+        ("record", "/", "工作台", '<path d="M12 3v18M5 10v4M19 10v4M8 7v10M16 7v10"/>'),
+        ("sessions", "/sessions", "面试库", '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/>'),
+        ("docs", "/docs", "报告", '<path d="M6 3h9l3 3v15H6z"/><path d="M9 11h6M9 15h6"/>'),
+        ("recordings", "/recordings", "原始录音", '<path d="M12 4a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+        ("cross", "/cross", "跨场分析", '<path d="M4 18V9M10 18V5M16 18v-7M22 18H2"/>'),
+    ]
+    nav = "".join(
+        f'<a class="{"active" if key == active else ""}" href="{href}">'
+        f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{icon}</svg>{label}</a>'
+        for key, href, label, icon in items
+    )
+    return f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{_e(title)} · 面试复盘</title><style>{MANAGE_CSS}</style></head>
+<body><div class="app">
+<aside class="rail">
+  <a class="brand" href="/"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12h2.5l1.8-5 3.2 10 2.2-7 1.8 4H20"/></svg></span><span>面试复盘<small>本地录音 · 复盘</small></span></a>
+  <nav class="nav">{nav}</nav>
+  <div class="rail-foot">录音、转写和报告只保存在这台电脑。<br>请仅在你已获得同意的场景下录音。</div>
+</aside>
+<main class="main">{body}</main>
+</div></body></html>"""
+
+
+def _status_label(status: str) -> str:
+    labels = {
+        "recorded": "已入库",
+        "transcribing": "转写中",
+        "normalizing": "整理中",
+        "transcribed": "待确认转写",
+        "confirmed": "已确认转写",
+        "analyzing": "分析中",
+        "reporting": "生成中",
+        "done": "已完成",
+        "failed": "失败",
+    }
+    cls = status if status in {"recorded", "transcribing", "transcribed", "confirmed", "done", "failed"} else ""
+    return f'<span class="pill {cls}">{_e(labels.get(status, status or "未知"))}</span>'
+
+
+def _doc_actions(sid: str, name: str, *, compact: bool = False) -> str:
+    sid = urllib.parse.quote(sid)
+    if name in {"01_原始转录.md", "02_归一化转录.md"}:
+        edit = f'<a class="btn small ghost" href="/session/{sid}/edit/{urllib.parse.quote(name)}">编辑文本</a>'
+    else:
+        edit = ""
+    delete = ""
+    if name not in {"01_原始转录.md", "02_归一化转录.md"}:
+        delete = (
+            f'<form method="post" action="/session/{sid}/doc/{urllib.parse.quote(name)}/delete" style="display:inline;margin:0" '
+            f'onsubmit="return confirm(\'删除这份报告？会移到 archive/trash，仍可手动恢复。\')">'
+            f'<button class="btn small danger" type="submit">删除</button></form>'
+        )
+    return f'<a class="btn small ghost" href="{_doc_url(sid, name)}">查看</a>{edit}{delete}'
+
+
+def _message(message: str) -> str:
+    return f'<div class="notice ok">{_e(message)}</div>' if message else ""
+
+
+def sessions_page(rows: list, doc_counts: dict[str, int] | None = None, message: str = "") -> str:
+    doc_counts = doc_counts or {}
+    total = len(rows)
+    done = sum(1 for r in rows if r["status"] == "done")
+    pending = sum(1 for r in rows if r["status"] in {"transcribed", "confirmed"})
+    cards = []
+    for row in rows:
+        iid = row["id"]
+        review = str(row["self_review"] or "").strip()
+        cards.append(
+            f"""<article class="card session-card" data-search="{_e((row['company'] or '') + ' ' + (row['role'] or '') + ' ' + (row['round'] or ''))}">
+  <div><h3><a href="/interviews/{urllib.parse.quote(iid)}">{_e(row['company'] or '未填写公司')}</a></h3>
+  <div class="sub">{_e(row['role'] or '未填写岗位')} · {_e(row['round'] or '未填写轮次')}</div>
+  <div class="session-meta"><span>{_e((row['created_at'] or '')[:16].replace('T', ' '))}</span><span>{int(row['recording_count'] or 0)} 段录音</span><span>{int(doc_counts.get(iid, 0))} 份文档</span>{('<span>自评：' + _e(review[:60]) + ('…' if len(review) > 60 else '') + '</span>') if review else ''}</div></div>
+  <div class="session-side">{_status_label(row['status'])}<a class="btn small" href="/interviews/{urllib.parse.quote(iid)}">打开场次</a></div>
+</article>"""
+        )
+    content = f'<div class="session-list" id="session-list">{"".join(cards)}</div>' if cards else '<div class="empty">还没有面试。先录一场，或把已有的手机录音导入。</div>'
+    body = f"""<div class="page-head"><div><div class="eyebrow">Interviews</div><h1>面试库</h1><div class="sub">一场面试一条记录；录音、转写、问答和 AI 报告都挂在同一场里。</div></div><a class="btn primary" href="/">录一场</a></div>
+{_message(message)}
+<div class="stats"><div class="stat"><b>{total}</b><span>面试场次</span></div><div class="stat"><b>{done}</b><span>已完成复盘</span></div><div class="stat"><b>{pending}</b><span>待确认文本</span></div><div class="stat"><b>{sum(doc_counts.values())}</b><span>报告文档</span></div></div>
+<div class="toolbar"><input class="search" id="search" type="search" placeholder="搜索公司 / 岗位 / 轮次" aria-label="搜索面试"><span class="muted">按时间倒序</span></div>
+{content}
+<script>document.getElementById('search')?.addEventListener('input',function(){{const q=this.value.trim().toLowerCase();document.querySelectorAll('#session-list .session-card').forEach(function(c){{c.style.display=(c.dataset.search||'').toLowerCase().includes(q)?'':'none';}});}});</script>"""
+    return _shell("面试库", body, "sessions")
+
+
+def _audio_section(recordings: list) -> str:
+    groups: dict[str, list] = {"full": [], "system": [], "mic": []}
+    for r in recordings:
+        groups.setdefault(r["kind"], []).append(r)
+    blocks = []
+    for kind, label in (("full", "整场录音"), ("system", "对方轨"), ("mic", "我的轨")):
+        items = groups.get(kind, [])
+        if not items:
+            continue
+        rows = []
+        for r in items:
+            path = Path(r["path"])
+            url = "/media/raw/" + urllib.parse.quote(path.name)
+            tag = path.name.split(".")[-2] if "." in path.name else ""
+            rows.append(
+                f'<div class="audio-row"><span class="audio-tag">{_e(tag)}</span>'
+                f'<div><audio controls preload="none" src="{url}"></audio><div class="muted">{_e(path.name)}</div></div>'
+                f'<span class="dur">{float(r["duration_sec"] or 0):.1f}s</span></div>'
+            )
+        blocks.append(f'<div class="audio-group"><h2>{_e(label)}</h2>{"".join(rows)}</div>')
+    return "".join(blocks) or '<div class="empty" style="border:0">没有登记音频</div>'
+
+
+def _docs_list(docs: list) -> str:
+    if not docs:
+        return '<div class="empty" style="border:0;padding:18px 0">还没有文档。先转写这场面试。</div>'
+    rows = []
+    for item in docs:
+        sid, name = item[0], item[1]
+        rows.append(
+            f'<div class="doc-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #eee7da">'
+            f'<div><a href="{_doc_url(sid, name)}"><strong>{_e(_doc_label(name))}</strong></a><div class="muted">{_e(name)}</div></div>'
+            f'<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">{_doc_actions(sid, name)}</div></div>'
+        )
+    return "".join(rows)
+
+
+def interview_page(row, recordings: list, docs: list, message: str = "", stale: bool = False) -> str:
+    iid = _e(row["id"])
+    busy = row["status"] in {"transcribing", "normalizing", "analyzing", "reporting"}
+    review = row["status"] == "transcribed"
+    analyze_label = "处理中…" if busy else ("请先确认转写稿" if review else "转写并分析")
+    analyze_disabled = " disabled" if (busy or review) else ""
+    stale_notice = '<div class="notice">当前 01/02 已修改，03–06 报告可能基于旧文本，请重新生成 AI 报告。</div>' if stale else ""
+    auto_refresh = "<script>setTimeout(() => location.reload(), 5000);</script>" if busy else ""
+    action_html = (
+        f'<form method="post" action="/interviews/{iid}/regenerate" style="margin:0"><button class="btn primary" type="submit">重新生成 AI 报告</button></form>'
+        if not busy and row["status"] != "transcribed"
+        else ""
+    )
+    body = f"""<div class="page-head"><div><div class="eyebrow">Interview</div><h1>{_e(row["company"] or "未填写公司")}</h1><div class="sub">{_e(row["role"] or "未填写岗位")} · {_e(row["round"] or "未填写轮次")} · {iid}</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/sessions">返回面试库</a>{action_html}</div></div>
+{_message(message)}{stale_notice}
+<div class="grid">
+  <div class="card pad"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px"><h2 style="margin:0">录音</h2><span class="muted">{_status_label(row['status'])}</span></div>{_audio_section(recordings)}
+  <details style="margin-top:16px"><summary class="muted" style="cursor:pointer">为什么对方轨里会有杂音</summary><p class="muted" style="margin:8px 0 0">对方轨录的是电脑“所有系统声音”（会议、网页、通知、其他 App 都会进来）。要更干净，请在录音时静音其他 App、关闭通知，并让会议输出与回环设备一致。</p></details></div>
+  <div>
+    <div class="card pad"><h2>基本信息</h2><dl class="meta"><dt>状态</dt><dd>{_status_label(row['status'])}</dd><dt>同意录音</dt><dd>{'是' if row['consent'] else '否'}</dd><dt>时长</dt><dd>{float(row['duration_sec'] or 0) / 60:.1f} 分钟</dd><dt>原始目录</dt><dd>{_e(row['source_dir'])}</dd></dl>
+    <form method="post" action="/interviews/{iid}/edit"><div class="field"><label>公司</label><input name="company" value="{_e(row['company'])}" placeholder="公司"></div><div class="field"><label>岗位</label><input name="role" value="{_e(row['role'])}" placeholder="岗位"></div><div class="field"><label>轮次</label><input name="round" value="{_e(row['round'])}" placeholder="一面 / 二面"></div><div class="field"><label>自己的复盘</label><textarea name="self_review" placeholder="面试官风格、自己的表现、结果预期…">{_e(row['self_review'] or '')}</textarea></div><div class="form-actions"><button class="btn" type="submit">保存信息</button></div></form></div>
+    <div class="card pad" style="margin-top:14px"><h2>下一步</h2>
+      <p class="muted" style="margin-top:0">01/02 是文本源稿；03–06 是 AI 派生报告。先编辑并确认 01/02，再生成 AI 报告，能避免把未确认的转写直接交给模型。</p>
+      {f'<form method="post" action="/interviews/{iid}/confirm" style="margin-bottom:9px"><button class="btn primary" type="submit">确认 01/02 文本</button></form>' if review else ''}
+      <form method="post" action="/interviews/{iid}/analyze" style="margin:0"><button class="btn" type="submit"{analyze_disabled}>{analyze_label}</button></form>
+      <p class="muted" style="margin:8px 0 0">“转写并分析”会重新转写；“重新生成 AI 报告”只读取当前 01/02，不重新转写。</p>
+      {'<p class="muted" style="margin:8px 0 0">正在处理，页面每 5 秒自动刷新。</p>' if busy else ''}
+    </div>
+    <div class="card pad" style="margin-top:14px"><h2>文档</h2>{_docs_list(docs)}</div>
+  </div>
+</div>{auto_refresh}"""
+    return _shell(row["company"] or "面试详情", body, "sessions")
+
+
+def session_page(meta: dict, docs: list, audio: list[dict], message: str = "") -> str:
+    """会话详情（/session/{sid}）：录音 + 文档 + 重新生成。"""
+    sid = _e(meta.get("id", ""))
+    title = meta.get("company") or "未填写公司"
+    stale = bool(meta.get("reports_stale"))
+    stale_notice = '<div class="notice">当前 01/02 已修改，03–06 报告可能基于旧文本，请重新生成 AI 报告。</div>' if stale else ""
+    confirm_html = (
+        f'<form method="post" action="/session/{sid}/confirm" style="margin:0"><button class="btn primary" type="submit">确认 01/02 文本</button></form>'
+        if meta.get("status") == "transcribed"
+        else ""
+    )
+    audio_html = "".join(
+        f'<div class="audio-row"><span class="audio-tag">{_e(a.get("tag", ""))}</span><div><audio controls preload="none" src="{_e(a.get("url", ""))}"></audio><div class="muted">{_e(a.get("name", ""))}</div></div><span class="dur">{_e(a.get("seconds", ""))}</span></div>'
+        for a in audio
+    ) or '<div class="empty" style="border:0">没有音频文件</div>'
+    body = f"""<div class="page-head"><div><div class="eyebrow">Session</div><h1>{_e(title)}</h1><div class="sub">{_e(meta.get('role') or '未填写岗位')} · {_e(meta.get('round') or '未填写轮次')} · {sid}</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/docs">报告库</a><form method="post" action="/session/{sid}/regenerate" style="margin:0"><button class="btn primary" type="submit">重新生成 AI 报告</button></form></div></div>
+{_message(message)}{stale_notice}
+<div class="grid"><div class="card pad"><h2>录音</h2>{audio_html}<details style="margin-top:14px"><summary class="muted" style="cursor:pointer">录音说明</summary><p class="muted" style="margin:8px 0 0">音频在本地；分析只把文本发给配置的 LLM。原始文件保留在 source/ 和 audio/。</p></details></div>
+<div><div class="card pad"><h2>文档</h2>{_docs_list(docs)}</div><div class="card pad" style="margin-top:14px"><h2>文本工作流</h2><p class="muted" style="margin-top:0">01 是逐段校正稿，02 是问答实录；两者都可以逐段编辑。保存会重建 01/02，并提示旧 AI 报告需要重新生成。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn small" href="/session/{sid}/doc/{urllib.parse.quote('02_归一化转录.md')}">打开 02 问答实录</a>{confirm_html}</div></div></div></div>"""
+    return _shell(title, body, "sessions")
+
+
+def recordings_page(views: list[dict], linked: set[str]) -> str:
+    rows = []
+    for view in views:
+        name = view.get("name", "")
+        warning = view.get("warning") or ""
+        if name in linked:
+            action = f'<a class="btn small" href="/interviews/{_e(name)}">打开面试</a>'
+            state = '<span class="pill recorded">已入库</span>'
+        else:
+            action = f'<form method="post" action="/recordings/{_e(name)}/import" style="margin:0"><button class="btn small" type="submit">入库并打开</button></form>'
+            state = '<span class="pill">原始文件</span>'
+        rows.append(
+            f'<div class="card session-card"><div><h3>{_e(name)}</h3><div class="session-meta"><span>{_e((view.get("started_at") or "")[:16].replace("T", " "))}</span><span>对方 {float(view.get("system_seconds") or 0):.1f}s</span><span>我 {float(view.get("mic_seconds") or 0):.1f}s</span></div>{f"<div class=notice style=margin:8px_0_0>{_e(warning)}</div>" if warning else ""}</div><div class="session-side">{state}{action}</div></div>'
+        )
+    content = f'<div class="session-list">{"".join(rows)}</div>' if rows else '<div class="empty">还没有原始录音。</div>'
+    body = f"""<div class="page-head"><div><div class="eyebrow">Recordings</div><h1>原始录音</h1><div class="sub">所有录音文件，包括还没入库的场次。</div></div><a class="btn primary" href="/">录一场</a></div>
+<div class="toolbar"><span class="muted">共 {len(views)} 组</span></div>{content}"""
+    return _shell("原始录音", body, "recordings")
+
+
 def docs_page(groups: list[dict]) -> str:
     cards = []
     for group in groups:
         docs = group.get("docs") or []
-        links = "".join(
-            f'<a href="{_e(url)}">{_e(_doc_label(name))}</a>' for name, url in docs
-        )
-        title = group.get("title") or "未命名面试"
-        sub = group.get("subtitle") or ""
-        date = group.get("date") or ""
+        links = "".join(f'<a href="{_e(url)}">{_e(_doc_label(name))}</a>' for name, url in docs)
         cards.append(
-            f"""<div class="card report-card">
-  <div class="report-card-head"><div><div class="report-card-title">{_e(title)}</div><div class="report-card-sub">{_e(sub)}</div></div><div class="muted">{_e(date)}</div></div>
-  <div class="report-links">{links or '<span class="muted">还没有报告</span>'}</div>
-</div>"""
+            f"""<article class="card report-card" data-search="{_e((group.get('title') or '') + ' ' + (group.get('subtitle') or ''))}">
+  <div class="report-card-head"><div><div class="report-card-title"><a href="/session/{urllib.parse.quote(group.get('sid',''))}">{_e(group.get('title') or '未命名面试')}</a></div>
+  <div class="report-card-sub">{_e(group.get('subtitle') or '')}</div></div><div class="muted">{_e(group.get('date') or '')}</div></div>
+  <div class="report-links">{links or '<span class="muted">还没有报告</span>'}</div></article>"""
         )
-    content = f'<div class="report-list">{"".join(cards)}</div>' if cards else '<div class="card empty">还没有生成报告。录音入库并转写后，报告会出现在这里。</div>'
-    body = f"""<div class="page-head"><div><h1>报告</h1><div class="muted">按面试场次分组；点标题进入可视化报告。</div></div><a class="btn" href="/cross">跨场共性分析</a></div>{content}"""
+    content = f'<div class="report-list" id="doc-groups">{"".join(cards)}</div>' if cards else '<div class="empty">还没有生成报告。录音入库并转写后，报告会出现在这里。</div>'
+    body = f"""<div class="page-head"><div><div class="eyebrow">Reports</div><h1>报告</h1><div class="sub">按面试场次分组；点标题进入该场的文档视图。</div></div><a class="btn" href="/cross">跨场共性分析</a></div>
+<div class="toolbar"><input class="search" id="search" type="search" placeholder="搜索公司 / 岗位 / 轮次" aria-label="搜索报告"></div>{content}
+<script>document.getElementById('search')?.addEventListener('input',function(){{const q=this.value.trim().toLowerCase();document.querySelectorAll('#doc-groups .report-card').forEach(function(c){{c.style.display=(c.dataset.search||'').toLowerCase().includes(q)?'':'none';}});}});</script>"""
     return _shell("报告", body, "docs")
 
 
-def doc_page(meta: dict, docs: list[tuple[str, str]], current: str, content_html: str) -> str:
-    sid = _e(meta.get("id", ""))
-    tabs = []
-    for name, url in docs:
-        cls = " class=\"active\"" if name == current else ""
-        tabs.append(f'<a{cls} href="{_e(url)}">{_e(_doc_label(name))}</a>')
+def doc_page(meta: dict, docs: list[tuple[str, str]], current: str, content_html: str, message: str = "") -> str:
+    sid = str(meta.get("id", ""))
+    tabs = "".join(
+        f'<a class="{"active" if name == current else ""}" href="{_e(url)}">{_e(_doc_label(name))}</a>'
+        for name, url in docs
+    )
     title = meta.get("company") or "未填写公司"
-    role = meta.get("role") or "未填写岗位"
-    round_ = meta.get("round") or "未填写轮次"
-    date = (meta.get("created_at") or "")[:16].replace("T", " ")
-    raw_url = f"/session/{sid}/files/{_e(current)}?download=1"
-    html_url = f"/session/{sid}/files/{_e(Path(current).with_suffix('.html').name)}?download=1"
-    body = f"""<div class="page-head"><div><h1>{_e(title)}</h1><div class="muted">{_e(role)} · {_e(round_)} · {_e(date)}</div></div><a class="btn" href="/docs">返回报告</a></div>
-<div class="card pad">
-  <div class="doc-tabs">{''.join(tabs)}</div>
-  <div class="doc-actions"><span class="muted">{_e(current)}</span><a class="btn small ghost" href="{html_url}">下载离线 HTML</a><a class="btn small ghost" href="{raw_url}">下载 Markdown 原件</a><a class="btn small ghost" href="/interviews/{sid}">返回这场面试</a></div>
-  <article class="md">{content_html}</article>
-</div>"""
-    return _shell(title, body, "docs")
+    raw_url = f"/session/{urllib.parse.quote(sid)}/files/{urllib.parse.quote(current)}?download=1"
+    html_url = f"/session/{urllib.parse.quote(sid)}/files/{urllib.parse.quote(Path(current).with_suffix('.html').name)}?download=1"
+    editable = current in {"01_原始转录.md", "02_归一化转录.md"}
+    edit = f'<a class="btn small primary" href="/session/{urllib.parse.quote(sid)}/edit/{urllib.parse.quote(current)}">编辑文本</a>' if editable else ""
+    delete = ""
+    if current in {"03_问题与回答质量.md", "04_提升清单.md", "05_表达与状态分析.md", "06_综合复盘.md"}:
+        delete = (
+            f'<form method="post" action="/session/{urllib.parse.quote(sid)}/doc/{urllib.parse.quote(current)}/delete" style="margin:0" '
+            f'onsubmit="return confirm(\'删除这份报告？会移到 archive/trash，仍可手动恢复。\')">'
+            f'<button class="btn small danger" type="submit">删除</button></form>'
+        )
+    stale = '<div class="notice">这份报告可能基于编辑前的文本；请点“重新生成 AI 报告”。</div>' if meta.get("reports_stale") else ""
+    body = f"""<div class="page-head"><div><div class="eyebrow">Document</div><h1>{_e(title)}</h1><div class="sub">{_e(meta.get('role') or '未填写岗位')} · {_e(meta.get('round') or '未填写轮次')} · {_e(current)}</div></div><a class="btn" href="/session/{urllib.parse.quote(sid)}">返回这场面试</a></div>
+{_message(message)}{stale}
+<div class="doc-layout"><aside class="doc-side">{tabs}</aside>
+<div class="doc-main"><div class="doc-toolbar">{edit}<form method="post" action="/session/{urllib.parse.quote(sid)}/regenerate" style="margin:0"><button class="btn small" type="submit">重新生成 AI 报告</button></form><span class="spacer"></span><a class="btn small ghost" href="{html_url}">下载离线 HTML</a><a class="btn small ghost" href="{raw_url}">下载 Markdown 原件</a>{delete}</div>
+<article class="md">{content_html}</article></div></div>"""
+    return _shell(_doc_label(current), body, "docs")
+
+
+def edit_page(meta: dict, docs: list[tuple[str, str]], current: str, segments: list[dict]) -> str:
+    sid = str(meta.get("id", ""))
+    rows = []
+    for i, seg in enumerate(segments):
+        speaker = seg.get("speaker", "unknown")
+        options = "".join(
+            f'<option value="{value}"{" selected" if speaker == value else ""}>{label}</option>'
+            for value, label in (("interviewer", "面试官"), ("candidate", "我"), ("unknown", "未知"))
+        )
+        rows.append(
+            f'<div class="seg"><div class="ts">{_e(f"{float(seg.get(chr(115)+chr(116)+chr(97)+chr(114)+chr(116), 0)):.1f}s")}</div>'
+            f'<select name="speaker_{i}" aria-label="第 {i + 1} 段说话人">{options}</select>'
+            f'<textarea name="text_{i}" rows="2" aria-label="第 {i + 1} 段文本">{_e(seg.get("text", ""))}</textarea></div>'
+        )
+    note = (
+        "01 是逐段校正稿：保存后会按规则重建 02 问答实录；旧 AI 报告会标记为过期。"
+        if current == "01_原始转录.md"
+        else "02 是归一化稿：只修改展示文本；01 保持原校正稿。保存后 AI 报告需重新生成。"
+    )
+    body = f"""<div class="page-head"><div><div class="eyebrow">Editor</div><h1>{_e(_doc_label(current))}</h1><div class="sub">{_e(meta.get('company') or '未填写公司')} · {_e(meta.get('role') or '未填写岗位')} · 共 {len(segments)} 段</div></div><a class="btn" href="{_doc_url(sid, current)}">取消</a></div>
+<form method="post" action="/session/{urllib.parse.quote(sid)}/edit/{urllib.parse.quote(current)}">
+<div class="savebar"><span class="muted">{_e(note)}</span><span class="spacer"></span><button class="btn primary" type="submit">保存文本</button></div>
+<div class="editor">{''.join(rows) or '<div class="empty">没有可编辑的文本</div>'}</div>
+</form>"""
+    return _shell(f"编辑 {_doc_label(current)}", body, "docs")
+
+
+def status_page(meta: dict, stage: str, progress: int, message: str = "", error: str = "") -> str:
+    title = meta.get("company") or "面试"
+    if error:
+        inner = f'<div class="notice" style="white-space:pre-wrap">{_e(error[-4000:])}</div>'
+    else:
+        inner = f'<p class="muted">阶段：<b>{_e(stage)}</b>（{int(progress)}%）</p><p class="muted">{_e(message)}</p><p class="muted">页面每 4 秒自动刷新。</p>'
+    body = f"""<div class="page-head"><div><div class="eyebrow">Processing</div><h1>{_e(title)}</h1><div class="sub">{'处理失败' if error else '正在处理'}</div></div><a class="btn" href="/sessions">返回面试库</a></div><div class="card pad">{inner}</div>"""
+    page = _shell(title, body, "sessions")
+    if not error:
+        page = page.replace("</head>", '<meta http-equiv="refresh" content="4"></head>')
+    return page

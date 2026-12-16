@@ -4,11 +4,12 @@
 """
 from __future__ import annotations
 
+import json
 import shutil
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, reports, store, transcript
+from . import config, db, hallucination, reports, store, transcript
 
 
 ARCHIVE_NAMES = (
@@ -93,11 +94,19 @@ def retranscribe_session(
                 "report_mode": "transcript",
                 "pending_review": True,
                 "model": raw.get("model") or model_size or config.DEFAULT_ASR_MODEL,
+                "filtered_hallucinations": len(raw.get("filtered_hallucinations") or []),
                 "retranscribed_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             }
         )
         store.save_meta(sess)
-        reports.write_draft_reports(sess.dir, sess.meta, raw["segments"], norm_segments, norm_stats)
+        reports.write_draft_reports(
+            sess.dir,
+            sess.meta,
+            raw["segments"],
+            norm_segments,
+            norm_stats,
+            filtered_hallucinations=raw.get("filtered_hallucinations") or [],
+        )
         if archived:
             sess.meta["archived_old_transcript"] = str(archived.relative_to(sess.dir)).replace("\\", "/")
         store.save_meta(sess)
@@ -119,3 +128,219 @@ def retranscribe_session(
     except Exception as exc:  # noqa: BLE001
         store.set_status(sess, "failed", 100, "重新转写失败", error=str(exc))
         raise
+
+
+def reclean_session(data_dir: str | Path | None, session_id: str) -> dict:
+    """不重新 ASR、不调用大模型：过滤已知幻觉并按最新词典重排 01/02。"""
+    sess = store.load(data_dir, session_id)
+    if sess.status.get("stage") in {"done", "analyzing", "reporting"}:
+        raise ValueError("这场已有 AI 报告；重新整理会把状态退回待确认，请在页面先确认是否重来")
+    raw_path = sess.path("transcript.raw.json")
+    raw = json.loads(raw_path.read_text(encoding="utf-8-sig"))
+    if isinstance(raw, list):
+        raw = {"segments": raw}
+    log_path = sess.path("transcript.filtered.json")
+    existing_log: list[dict] = []
+    if log_path.exists():
+        try:
+            existing_log = json.loads(log_path.read_text(encoding="utf-8")).get("segments") or []
+        except Exception:  # noqa: BLE001
+            existing_log = []
+    cleaned, removed = transcript.remove_hallucinations(raw.get("segments", []))
+    prior = list(raw.get("filtered_hallucinations") or existing_log)
+    if len(existing_log) > len(prior):
+        prior = list(existing_log)
+    filtered = prior + removed
+    raw["segments"] = cleaned
+    raw["filtered_hallucinations"] = filtered
+    transcript.save_json(raw_path, raw)
+    transcript.save_json(
+        sess.path("transcript.filtered.json"),
+        {
+            "count": len(filtered),
+            "cleaned_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "source": "transcript.raw.json",
+            "segments": filtered,
+        },
+    )
+    norm_segments, norm_stats = transcript.normalize_segments(cleaned)
+    transcript.save_json(
+        sess.path("transcript.normalized.json"),
+        {
+            "language": raw.get("language", "zh"),
+            "duration_sec": raw.get("duration_sec", 0),
+            "segments": norm_segments,
+            "normalization": "rules",
+        },
+    )
+    sess.meta.update(
+        {
+            "llm_used": False,
+            "normalization": "rules",
+            "report_mode": "transcript",
+            "pending_review": True,
+            "filtered_hallucinations": len(filtered),
+            "recleaned_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+    )
+    store.save_meta(sess)
+    reports.write_draft_reports(
+        sess.dir,
+        sess.meta,
+        cleaned,
+        norm_segments,
+        norm_stats,
+        filtered_hallucinations=filtered,
+    )
+    store.set_status(sess, "transcribed", 100, "待人工确认 02 后再生成 AI 复盘")
+    if sess.meta.get("interview_id"):
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            db.update_interview_status(conn, sess.meta["interview_id"], "transcribed")
+    return {
+        "session_id": sess.id,
+        "segments": len(norm_segments),
+        "removed": len(removed),
+        "filtered_total": len(filtered),
+        "term_replacements": norm_stats.get("term_replacements", 0),
+        "llm_used": False,
+    }
+
+
+def correct_session(data_dir: str | Path | None, session_id: str) -> dict:
+    """只调用 LLM 校正术语/明显 ASR 错字，不生成 AI 复盘报告。
+
+    用于：人工确认 02 之前，先把明显的 PgSQL / RAG / Agent 等术语修好；
+    不调用分析、不写 03–06，也不改音频和原始分段。
+    """
+    from . import glossary
+    from .llm import LLM
+    from .termfix import apply_terms
+
+    sess = store.load(data_dir, session_id)
+    if sess.status.get("stage") in {"done", "analyzing", "reporting"}:
+        raise ValueError("这场已有 AI 报告；术语校正会把状态退回待确认，请在页面先确认是否重来")
+    llm = LLM(enabled=True)
+    llm.require()
+
+    raw_path = sess.path("transcript.raw.json")
+    raw = json.loads(raw_path.read_text(encoding="utf-8-sig"))
+    if isinstance(raw, list):
+        raw = {"segments": raw}
+    cleaned, removed = transcript.remove_hallucinations(raw.get("segments", []))
+    hallucination_stats: dict = {}
+    if config.hallucination_audit_enabled():
+        try:
+            cleaned, audited_removed, hallucination_stats = hallucination.audit_segments(cleaned, llm)
+            removed.extend(audited_removed)
+        except Exception as exc:  # noqa: BLE001
+            # 审计失败不能阻断人工校对；真实文本默认保留。
+            hallucination_stats = {"error": str(exc)[:300]}
+    transcript.save_json(sess.path("transcript.hallucination_audit.json"), hallucination_stats)
+    prior = list(raw.get("filtered_hallucinations") or [])
+    filtered = prior + removed
+    raw["segments"] = cleaned
+    raw["filtered_hallucinations"] = filtered
+    transcript.save_json(raw_path, raw)
+    transcript.save_json(
+        sess.path("transcript.filtered.json"),
+        {
+            "count": len(filtered),
+            "cleaned_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "source": "transcript.raw.json",
+            "segments": filtered,
+        },
+    )
+
+    # 先对逐段原始稿做术语/语义校正（不删口癖、不合并），这就是新的 01；
+    # 然后才做口癖清理和问答合并生成 02。原始 ASR 仍在 transcript.raw.json。
+    rules_segments: list[dict] = []
+    rules_stats = {"term_replacements": 0}
+    for seg in cleaned:
+        text, st = apply_terms(str(seg["text"]))
+        rules_segments.append({**seg, "text": text or seg["text"]})
+        rules_stats["term_replacements"] += int(st.get("term_replacements", 0))
+
+    corrected_first, llm_stats = transcript.correct_segments_llm(
+        rules_segments, llm, extra_terms=glossary.terms(data_dir)
+    )
+    discovered = glossary.add_suggestions(
+        data_dir, llm_stats.get("term_suggestions") or [], sess.id
+    )
+    # 第二遍只做复核：找第一遍之后仍残留的错误，尽量小改。
+    corrected, audit_stats = transcript.correct_segments_llm(
+        corrected_first,
+        llm,
+        extra_terms=glossary.terms(data_dir),
+        audit=True,
+    )
+    discovered += glossary.add_suggestions(
+        data_dir, audit_stats.get("term_suggestions") or [], sess.id
+    )
+    transcript.save_json(
+        sess.path("transcript.corrected.json"),
+        {
+            "language": raw.get("language", "zh"),
+            "duration_sec": raw.get("duration_sec", 0),
+            "segments": corrected,
+            "normalization": "rules+llm",
+            "correction_passes": 2,
+            "hallucination_audit": hallucination_stats,
+            "filtered_hallucinations": filtered,
+        },
+    )
+    norm_segments, norm_stats = transcript.normalize_segments(corrected)
+    transcript.save_json(
+        sess.path("transcript.normalized.json"),
+        {
+            "language": raw.get("language", "zh"),
+            "duration_sec": raw.get("duration_sec", 0),
+            "segments": norm_segments,
+            "normalization": "rules+llm",
+        },
+    )
+    stats = {
+        **norm_stats,
+        "llm_changed": int(llm_stats.get("llm_changed", 0)) + int(audit_stats.get("llm_changed", 0)),
+        "llm_batches": int(llm_stats.get("llm_batches", 0)) + int(audit_stats.get("llm_batches", 0)),
+        "term_replacements": int(rules_stats.get("term_replacements", 0)) + int(norm_stats.get("term_replacements", 0)),
+    }
+    sess.meta.update(
+        {
+            "llm_used": True,
+            "normalization": "rules+llm",
+            "report_mode": "transcript",
+            "pending_review": True,
+            "filtered_hallucinations": len(filtered),
+            "correction_passes": 2,
+            "glossary_new": len(discovered),
+            "transcript_stats": stats,
+            "ai_corrected_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+    )
+    store.save_meta(sess)
+    reports.write_draft_reports(
+        sess.dir,
+        sess.meta,
+        corrected,
+        norm_segments,
+        stats,
+        filtered_hallucinations=filtered,
+        corrected=True,
+    )
+    store.set_status(sess, "transcribed", 100, "术语已用 AI 校正，待人工确认 02 后再生成 AI 复盘")
+    if sess.meta.get("interview_id"):
+        with db.connect(db.db_path(data_dir)) as conn:
+            db.init_db(conn)
+            db.update_interview_status(conn, sess.meta["interview_id"], "transcribed")
+    return {
+        "session_id": sess.id,
+        "segments": len(norm_segments),
+        "removed": len(removed),
+        "filtered_total": len(filtered),
+        "term_replacements": stats.get("term_replacements", 0),
+        "llm_changed": stats.get("llm_changed", 0),
+        "llm_batches": stats.get("llm_batches", 0),
+        "glossary_new": len(discovered),
+        "llm_used": True,
+    }

@@ -88,6 +88,15 @@ def normalize_text(text: str) -> tuple[str, dict]:
     return cleaned, stats
 
 
+def pretty_text(text: str) -> str:
+    """只修饰显示：去掉中文之间的多余空格，保留英文单词间空格。"""
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    s = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", s)
+    s = re.sub(r"\s+([，。！？；：、）】》])", r"\1", s)
+    s = re.sub(r"([（【《])\s+", r"\1", s)
+    return s
+
+
 def fmt_ts(seconds: float) -> str:
     s = int(max(0, seconds))
     return f"{s // 60:02d}:{s % 60:02d}"

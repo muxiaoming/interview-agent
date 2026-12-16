@@ -18,7 +18,12 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, importer, manage_ui, store
+try:  # FastAPI 是 Web 可选依赖；CLI/录音不依赖它
+    from fastapi import Request
+except ImportError:  # pragma: no cover
+    Request = object  # type: ignore[assignment,misc]
+
+from . import config, db, docmgr, importer, manage_ui, store
 from .llm import LLM, LLMError
 from .markdown_view import render_markdown
 from .mix_audio import mix_tracks
@@ -198,6 +203,28 @@ def _docs_for_interview(data_dir: str | Path | None, interview_id: str) -> list[
     return docs
 
 
+def _session_for_interview(data_dir: str | Path | None, interview_id: str) -> store.Session | None:
+    found = None
+    for session in store.list_sessions(data_dir):
+        source = str(session.meta.get("source_name") or "")
+        linked = str(session.meta.get("interview_id") or "")
+        if interview_id not in source and interview_id != linked:
+            continue
+        if found is None or str(session.meta.get("created_at") or "") > str(found.meta.get("created_at") or ""):
+            found = session
+    return found
+
+
+def _regenerate_worker(data_dir: str | Path | None, session_id: str) -> None:
+    try:
+        docmgr.regenerate_reports(data_dir, session_id)
+    except Exception:
+        pass  # 状态已写入 status.json
+    finally:
+        with _ANALYZE_LOCK:
+            _ANALYZING.discard(session_id)
+
+
 def _analyze_interview(data_dir: str | Path | None, interview_id: str) -> None:
     """转写一场已入库的面试，并在结束后把状态写回 SQLite。"""
     raw = _raw(data_dir)
@@ -338,7 +365,7 @@ def _page(title: str, body: str) -> str:
 
 
 def create_app(data_dir: str | Path | None = None):
-    from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+    from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
     from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
     app = FastAPI(title="面试录音复盘", docs_url=None, redoc_url=None, openapi_url=None)
@@ -393,7 +420,11 @@ def create_app(data_dir: str | Path | None = None):
             if not row:
                 raise HTTPException(404, "找不到这场面试")
             recordings = db.list_recordings(conn, iid)
-        return HTMLResponse(manage_ui.interview_page(row, recordings, _docs_for_interview(data_dir, iid)))
+        sess = _session_for_interview(data_dir, iid)
+        stale = bool(sess.meta.get("reports_stale")) if sess else False
+        return HTMLResponse(
+            manage_ui.interview_page(row, recordings, _docs_for_interview(data_dir, iid), stale=stale)
+        )
 
     @app.post("/interviews/{iid}/edit")
     def interview_edit(
@@ -441,6 +472,20 @@ def create_app(data_dir: str | Path | None = None):
             db.update_interview_status(conn, iid, "transcribing")
         threading.Thread(target=_analyze_interview, args=(data_dir, iid), daemon=True).start()
         return RedirectResponse(f"/interviews/{urllib.parse.quote(iid)}", status_code=303)
+
+    @app.post("/interviews/{iid}/regenerate")
+    def interview_regenerate(iid: str):
+        ensure_ai_ready()
+        sess = _session_for_interview(data_dir, iid)
+        if not sess:
+            raise HTTPException(404, "这场面试还没有可用的转写文本")
+        with _ANALYZE_LOCK:
+            if sess.id in _ANALYZING:
+                raise HTTPException(409, "这场面试正在重新生成报告")
+            _ANALYZING.add(sess.id)
+        store.set_status(sess, "analyzing", 5, "根据当前 01/02 重新生成 AI 报告（不重转写）")
+        threading.Thread(target=_regenerate_worker, args=(data_dir, sess.id), daemon=True).start()
+        return RedirectResponse(f"/session/{urllib.parse.quote(sess.id)}", status_code=303)
 
     @app.get("/recordings", response_class=HTMLResponse)
     def recordings_page():
@@ -640,76 +685,53 @@ def create_app(data_dir: str | Path | None = None):
         return FileResponse(target, media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream")
 
     @app.get("/session/{sid}", response_class=HTMLResponse)
-    def session_page(sid: str):
+    def session_page(request: Request, sid: str):
         try:
             s = store.load(data_dir, sid)
         except FileNotFoundError:
             raise HTTPException(404, "会话不存在")
         st = s.status
         stage = st.get("stage", "?")
-        if stage not in ("done", "failed"):
-            body = f"""
-            <div class="shell"><div class="card" style="margin-top:24px">
-              <div class="eyebrow">Analyzing</div>
-              <h1 style="font-size:30px">分析中…</h1>
-              <p>会话：<code>{html.escape(s.id)}</code></p>
-              <p>阶段：<b>{html.escape(stage)}</b>（{st.get('progress', 0)}%）</p>
-              <p class="muted">{html.escape(st.get('message', ''))}</p>
-              <p class="muted">页面每 4 秒自动刷新。</p>
-              <p><a href="/">← 返回录音首页</a></p>
-            </div></div>"""
-            page = _page("分析中", body)
-            page = page.replace("</head>", '<meta http-equiv="refresh" content="4"></head>')
-            return page
+        meta = {**s.meta, "id": s.id, "status": stage}
         if stage == "failed":
-            body = f"""<div class="shell"><div class="card" style="margin-top:24px">
-              <div class="eyebrow">Error</div><h1 style="font-size:30px">分析失败</h1>
-              <p>会话：<code>{html.escape(s.id)}</code></p>
-              <pre>{html.escape(st.get('error', ''))[-4000:]}</pre>
-              <p><a href="/">← 返回</a></p></div></div>"""
-            return _page("失败", body)
-
-        links = []
-        for p in sorted(s.dir.glob("*.md")):
-            url = f"/session/{urllib.parse.quote(s.id)}/doc/{urllib.parse.quote(p.name)}"
-            links.append(f'<div class="file"><a href="{url}">{html.escape(p.name)}</a></div>')
-
-        audio_rows = []
-        for folder in (s.dir / "audio", s.dir / "source"):
+            return HTMLResponse(
+                manage_ui.status_page(meta, stage, int(st.get("progress", 0)), st.get("message", ""), st.get("error", ""))
+            )
+        if stage not in {"done", "transcribed", "confirmed", "recorded"}:
+            return HTMLResponse(
+                manage_ui.status_page(meta, stage, int(st.get("progress", 0)), st.get("message", ""))
+            )
+        docs = [
+            (p.name, f"/session/{urllib.parse.quote(s.id)}/doc/{urllib.parse.quote(p.name)}")
+            for p in sorted(s.dir.glob("*.md"))
+        ]
+        audio = []
+        for folder in (s.dir / "source", s.dir / "audio"):
             if not folder.exists():
                 continue
             for p in sorted(folder.glob("*")):
                 if not p.is_file() or p.suffix.lower() not in AUDIO_SUFFIXES:
                     continue
                 rel = p.relative_to(s.dir).as_posix()
-                url = f"/session/{urllib.parse.quote(s.id)}/media/{urllib.parse.quote(rel, safe='/')}"
-                audio_rows.append(
-                    f'<div class="track" style="margin-bottom:10px"><div class="track-head">'
-                    f'<span class="track-label">{html.escape(p.name)}</span></div>'
-                    f'<audio controls preload="metadata" src="{url}"></audio></div>'
+                audio.append(
+                    {
+                        "tag": p.suffix.lstrip(".").upper() or "AUDIO",
+                        "name": p.name,
+                        "url": f"/session/{urllib.parse.quote(s.id)}/media/{urllib.parse.quote(rel, safe='/')}",
+                        "seconds": f"{_wav_seconds(p):.1f}s" if p.suffix.lower() == ".wav" else "",
+                    }
                 )
-
-        audio_section = ""
-        if audio_rows:
-            audio_section = '<div class="card" style="margin-top:14px"><h2 style="font-size:16px">试听音频</h2>' + "".join(audio_rows) + "</div>"
-
-        body = f"""
-        <div class="shell">
-          <div class="card" style="margin-top:24px">
-            <div class="eyebrow">Report</div>
-            <h1 style="font-size:34px">分析完成</h1>
-            <p class="muted">{html.escape(s.meta.get('company', ''))} / {html.escape(s.meta.get('role', ''))}
-               · {html.escape(s.meta.get('created_at', '')[:19])}</p>
-            <p class="muted">AI：{'已使用' if s.meta.get('llm_used') else '未使用（规则调试模式）'}</p>
-            {''.join(links)}
-            <p style="margin-top:18px"><a class="btn small ghost" href="/">← 返回录音首页</a></p>
-          </div>
-          {audio_section}
-        </div>"""
-        return _page("分析完成", body)
+        msg = ""
+        if request.query_params.get("confirmed"):
+            msg = "01/02 文本已确认。"
+        elif request.query_params.get("deleted"):
+            msg = "报告已移到 archive/trash。"
+        elif s.meta.get("regenerated_at"):
+            msg = "报告已从当前 01/02 重新生成（没有重新转写）。"
+        return HTMLResponse(manage_ui.session_page(meta, docs, audio, message=msg))
 
     @app.get("/session/{sid}/doc/{name}", response_class=HTMLResponse)
-    def session_doc(sid: str, name: str):
+    def session_doc(request: Request, sid: str, name: str):
         try:
             s = store.load(data_dir, sid)
         except FileNotFoundError:
@@ -725,7 +747,90 @@ def create_app(data_dir: str | Path | None = None):
         ]
         content = render_markdown(target.read_text(encoding="utf-8"))
         meta = {**s.meta, "id": s.id}
-        return HTMLResponse(manage_ui.doc_page(meta, docs, name, content))
+        msg = "已保存文本并重建 01/02；如果 03–06 之前存在，它们已标记为过期。" if request.query_params.get("saved") else ""
+        return HTMLResponse(manage_ui.doc_page(meta, docs, name, content, message=msg))
+
+    @app.get("/session/{sid}/edit/{name}", response_class=HTMLResponse)
+    def session_edit_page(sid: str, name: str):
+        try:
+            s = store.load(data_dir, sid)
+        except FileNotFoundError:
+            raise HTTPException(404, "会话不存在")
+        try:
+            segments = docmgr.editable_segments(data_dir, sid, name)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        docs = [
+            (p.name, f"/session/{urllib.parse.quote(s.id)}/doc/{urllib.parse.quote(p.name)}")
+            for p in sorted(s.dir.glob("*.md"))
+        ]
+        meta = {**s.meta, "id": s.id}
+        return HTMLResponse(manage_ui.edit_page(meta, docs, name, segments))
+
+    @app.post("/session/{sid}/edit/{name}")
+    async def session_edit_save(request: Request, sid: str, name: str):
+        try:
+            s = store.load(data_dir, sid)
+            current = docmgr.editable_segments(data_dir, sid, name)
+        except FileNotFoundError:
+            raise HTTPException(404, "会话不存在")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        form = await request.form()
+        edits = []
+        for i in range(len(current)):
+            edits.append(
+                {
+                    "text": str(form.get(f"text_{i}", "")).strip(),
+                    "speaker": str(form.get(f"speaker_{i}", current[i].get("speaker") or "unknown")),
+                }
+            )
+        try:
+            docmgr.save_segments(data_dir, sid, name, edits)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return RedirectResponse(
+            f"/session/{urllib.parse.quote(sid)}/doc/{urllib.parse.quote(name)}?saved=1",
+            status_code=303,
+        )
+
+    @app.post("/session/{sid}/doc/{name}/delete")
+    def session_doc_delete(sid: str, name: str):
+        try:
+            dest = docmgr.delete_doc(data_dir, sid, name)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except FileNotFoundError:
+            raise HTTPException(404, "报告不存在")
+        return RedirectResponse(
+            f"/session/{urllib.parse.quote(sid)}?deleted=1&dest={urllib.parse.quote(dest)}",
+            status_code=303,
+        )
+
+    @app.post("/session/{sid}/regenerate")
+    def session_regenerate(sid: str):
+        ensure_ai_ready()
+        try:
+            s = store.load(data_dir, sid)
+        except FileNotFoundError:
+            raise HTTPException(404, "会话不存在")
+        with _ANALYZE_LOCK:
+            if sid in _ANALYZING:
+                raise HTTPException(409, "这场面试正在重新生成报告")
+            _ANALYZING.add(sid)
+        store.set_status(s, "analyzing", 5, "根据当前 01/02 重新生成 AI 报告（不重转写）")
+        threading.Thread(target=_regenerate_worker, args=(data_dir, sid), daemon=True).start()
+        return RedirectResponse(f"/session/{urllib.parse.quote(sid)}", status_code=303)
+
+    @app.post("/session/{sid}/confirm")
+    def session_confirm(sid: str):
+        try:
+            s = store.load(data_dir, sid)
+        except FileNotFoundError:
+            raise HTTPException(404, "会话不存在")
+        if s.status.get("stage") == "transcribed":
+            store.set_status(s, "confirmed", 25, "01/02 文本已人工确认，可以生成 AI 报告")
+        return RedirectResponse(f"/session/{urllib.parse.quote(sid)}?confirmed=1", status_code=303)
 
     @app.get("/session/{sid}/files/{name}")
     def session_file(sid: str, name: str, download: str | None = None):

@@ -21,6 +21,51 @@ QUESTION_HINT = re.compile(
     r"(吗|呢|吧|什么|怎么|为什么|如何|哪|多少|介绍|说说|讲讲|有没有|能不能|可不可以|是否|谈一谈|聊一聊)"
 )
 
+# Whisper 在静音/噪声上反复生成的“训练字幕”幻觉。只匹配完整特征短语，
+# 不做单独的“点赞/订阅”替换，避免误删面试中真实讨论的“文档有多少人点赞”。
+HALLUCINATION_PATTERNS = (
+    re.compile(r"请不吝点赞[\s\S]{0,100}?栏目", re.I),
+    re.compile(r"请不吝点赞[\s\S]{0,60}?打赏", re.I),
+    re.compile(r"明镜与点点栏目", re.I),
+    re.compile(r"字幕由\s*Amara\s*社区提供", re.I),
+    re.compile(r"字幕(?:志愿者|由)[^\n]{0,20}(?:提供|制作)", re.I),
+    re.compile(r"(?:谢谢|感谢)观看", re.I),
+)
+
+
+def remove_hallucinations(segments: list[dict]) -> tuple[list[dict], list[dict]]:
+    """去掉已知的 Whisper 字幕幻觉，返回 (清理后片段, 被清理记录)。
+
+    幻觉有时单独成段，有时接在真实句子后面；这里只删特征短语，保留同段
+    剩余的真实文字。被删内容写入 filtered 记录，便于追溯。
+    """
+    out: list[dict] = []
+    removed: list[dict] = []
+    for i, seg in enumerate(segments):
+        original = str(seg.get("text", ""))
+        cleaned = original
+        for pattern in HALLUCINATION_PATTERNS:
+            cleaned = pattern.sub("", cleaned)
+        if cleaned == original:
+            out.append(dict(seg))
+            continue
+        removed.append(
+            {
+                "index": i,
+                "start": seg.get("start"),
+                "end": seg.get("end"),
+                "speaker": seg.get("speaker"),
+                "track": seg.get("track"),
+                "text": original,
+            }
+        )
+        cleaned = re.sub(r"\s{2,}", " ", cleaned)
+        cleaned = re.sub(r"\s+([，,。.!！?？;；])", r"\1", cleaned)
+        cleaned = cleaned.strip(" \t\r\n,，;；")
+        if cleaned:
+            out.append({**seg, "text": cleaned})
+    return out, removed
+
 
 def normalize_speaker(value: str | None) -> str:
     if not value:
@@ -328,6 +373,102 @@ def normalize_segments_llm(segments: list[dict], llm) -> tuple[list[dict], dict]
                 out[start + local_id]["text"] = new
         stats["llm_batches"] += 1
     stats["units_after"] = count_units("".join(s["text"] for s in out))
+    return out, stats
+
+
+def correct_segments_llm(
+    segments: list[dict],
+    llm,
+    extra_terms: list[str] | None = None,
+    audit: bool = False,
+) -> tuple[list[dict], dict]:
+    """根据语义校正 ASR 错误，不删除、不合并、不生成报告。
+
+    返回校正后的分段和一个 ``terms`` 列表，调用方可把新发现的
+    “误写 -> 正确写法”写入词库。``audit=True`` 用于第二遍复核：只找
+    第一遍之后仍残留的同音字、错词和上下文不通，做最小修正。
+    """
+    import json
+
+    stats = {"llm_changed": 0, "llm_batches": 0, "units_before": count_units("".join(s["text"] for s in segments))}
+    defaults = [
+        "PgSQL", "PostgreSQL", "Elasticsearch", "NestJS", "Redis", "MinerU",
+        "RAG", "父块", "子块", "向量检索", "关键词检索", "混合检索", "重排", "召回",
+        "Agent", "ReAct", "Plan", "Tool Call", "LLM-as-a-Judge", "MRR", "Recall",
+    ]
+    terms = list(dict.fromkeys([*defaults, *config.glossary_terms(), *(extra_terms or [])]))
+    if audit:
+        role = (
+            "你是面试转写复核员。下面是一份已经做过一遍校正的转写稿。请通读上下文，"
+            "找出仍然存在的语音识别错误：同音字/近音词、技术术语和产品名写错、"
+            "因识别错误导致的语义不通或上下文明显不合。只做有把握的最小修正；"
+            "没有错误就原样返回。不要改说话风格、不要删句、合并、拆分、总结、扩写或补事实；"
+            "不确定的词保留原文。"
+        )
+    else:
+        role = (
+            "你是面试转写校对员。请根据上下文校正语音识别错误，不只是查固定词表："
+            "同音字/近音词、技术术语、产品名、专有名词、错词、乱码，以及因 ASR 错误"
+            "造成的不通顺的句子都要判断。也要修正不明显的误识别，例如 lag->RAG、"
+            "项链->向量、Engine->Agent（仅上下文是 Agent 时）、NASA GS->NestJS。"
+            "必须保持原意、信息量、事实和说话人不变：不要删除、合并、拆分、总结、"
+            "扩写或改写表达风格；不确定的词保留原文。"
+        )
+    system = (
+        role
+        + " 常见正确写法：PgSQL、Elasticsearch、NestJS、MinerU、RAG、父块、子块、"
+        "向量检索、混合检索、重排、召回、Agent、ReAct、Plan、Tool Call。"
+        "领域词表（只作参考，不要为了套词而硬改）：" + "、".join(terms) + "。"
+        "返回严格 JSON。"
+    )
+    out = [dict(s) for s in segments]
+    chunk_size = 60
+    suggestions: list[dict] = []
+    seen_terms: set[tuple[str, str]] = set()
+    for start in range(0, len(segments), chunk_size):
+        chunk = segments[start : start + chunk_size]
+        payload = [{"id": i, "text": s["text"]} for i, s in enumerate(chunk)]
+        user = (
+            '输入是带 id 的转写片段。返回 '
+            '{"segments":[{"id":0,"text":"校正后的文本"}],'
+            '"terms":[{"wrong":"误写","right":"正确写法"}]}。'
+            "id 必须与输入一一对应，不要合并或拆分片段；无法确定时原样返回。"
+            "terms 只列短词/短语的误写和正确写法，最多 10 条；没有就返回空数组。\n\n"
+            + json.dumps(payload, ensure_ascii=False)
+        )
+        data = llm.chat_json(system, user)
+        items = data.get("segments") or data.get("items") or []
+        got: dict[int, str] = {}
+        for item in items:
+            try:
+                got[int(item.get("id"))] = str(item.get("text", "")).strip()
+            except Exception:  # noqa: BLE001
+                continue
+        for local_id, seg in enumerate(chunk):
+            new = got.get(local_id)
+            if not new:
+                continue
+            old = str(seg["text"])
+            # 只接受长度接近、没有明显删句/扩写的校正。
+            if len(new) < max(1, int(len(old) * 0.55)) or len(new) > len(old) * 1.35 + 20:
+                continue
+            if new != old:
+                stats["llm_changed"] += 1
+                out[start + local_id]["text"] = new
+        for item in data.get("terms") or []:
+            if not isinstance(item, dict):
+                continue
+            wrong = str(item.get("wrong") or item.get("from") or "").strip()
+            right = str(item.get("right") or item.get("to") or "").strip()
+            key = (wrong.lower(), right.lower())
+            if key in seen_terms or not wrong or not right or key[0] == key[1]:
+                continue
+            seen_terms.add(key)
+            suggestions.append({"wrong": wrong, "right": right})
+        stats["llm_batches"] += 1
+    stats["units_after"] = count_units("".join(s["text"] for s in out))
+    stats["term_suggestions"] = suggestions
+    stats["llm_audit"] = bool(audit)
     return out, stats
 
 

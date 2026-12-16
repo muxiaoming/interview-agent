@@ -6,6 +6,7 @@ import os
 import unittest
 import uuid
 import wave
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -78,6 +79,41 @@ class TestWebConsole(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("测试公司", r.text)
         self.assertIn("02 问答实录", r.text)
+
+    def test_document_edit_and_delete_workflow(self) -> None:
+        sess = store.create(self.root, company="测试公司", role="后端", round_="一面")
+        segments = [
+            {"start": 0, "end": 2, "speaker": "interviewer", "text": "旧问题"},
+            {"start": 2, "end": 4, "speaker": "candidate", "text": "旧回答"},
+        ]
+        (sess.dir / "transcript.corrected.json").write_text(
+            json.dumps({"segments": segments}, ensure_ascii=False), encoding="utf-8"
+        )
+        (sess.dir / "01_原始转录.md").write_text("# 01 原始转录\n\n旧问题", encoding="utf-8")
+        (sess.dir / "02_归一化转录.md").write_text("# 02 问答实录\n\n旧问题", encoding="utf-8")
+        (sess.dir / "06_综合复盘.md").write_text("# 06 综合复盘\n\n旧报告", encoding="utf-8")
+
+        page = self.client.get(f"/session/{sess.id}/edit/01_原始转录.md")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("保存文本", page.text)
+
+        saved = self.client.post(
+            f"/session/{sess.id}/edit/01_原始转录.md",
+            data={
+                "speaker_0": "interviewer", "text_0": "新问题",
+                "speaker_1": "candidate", "text_1": "新回答",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertIn("新问题", (sess.dir / "02_归一化转录.md").read_text(encoding="utf-8"))
+        meta = json.loads((sess.dir / "meta.json").read_text(encoding="utf-8"))
+        self.assertTrue(meta.get("reports_stale"))
+
+        deleted = self.client.post(f"/session/{sess.id}/doc/06_综合复盘.md/delete")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse((sess.dir / "06_综合复盘.md").exists())
+        self.assertTrue(list((sess.dir / "archive").glob("trash_*")))
 
     def test_unregistered_recording_can_be_imported(self) -> None:
         raw = self.root / "raw"

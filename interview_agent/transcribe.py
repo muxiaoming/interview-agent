@@ -124,9 +124,14 @@ def _run_once(
         language=language or None,
         hotwords=config.hotwords(),
         vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 200},
         word_timestamps=True,
         beam_size=5,
         condition_on_previous_text=False,
+        no_speech_threshold=0.6,
+        log_prob_threshold=-1.0,
+        compression_ratio_threshold=2.4,
+        hallucination_silence_threshold=2.0,
     )
     out = []
     for seg in segments:
@@ -141,9 +146,23 @@ def _run_once(
                 "end": end,
                 "speaker": "unknown",
                 "text": text,
+                "avg_logprob": _optional_float(seg, "avg_logprob"),
+                "no_speech_prob": _optional_float(seg, "no_speech_prob"),
+                "compression_ratio": _optional_float(seg, "compression_ratio"),
+                "temperature": _optional_float(seg, "temperature"),
             }
         )
     return out, info
+
+
+def _optional_float(seg: object, name: str) -> float | None:
+    value = getattr(seg, name, None)
+    if value is None:
+        return None
+    try:
+        return round(float(value), 4)
+    except (TypeError, ValueError):
+        return None
 
 
 def transcribe_file(
@@ -173,10 +192,14 @@ def transcribe_file(
             out, info = _run_once(p, model_size, language, device, compute_type)
         else:
             raise
+    from .transcript import remove_hallucinations
+
+    out, filtered = remove_hallucinations(out)
     return {
         "language": getattr(info, "language", language) or language,
         "duration_sec": float(getattr(info, "duration", out[-1]["end"] if out else 0) or 0),
         "segments": out,
+        "filtered_hallucinations": filtered,
         "source": p.name,
         "model": model_size,
         "device": device,
@@ -201,14 +224,17 @@ def transcribe_dual(
         track_stats: dict = {}
         merged = merge_tracks(system["segments"], mic["segments"], stats=track_stats)
         duration = max(system["duration_sec"], mic["duration_sec"], merged[-1]["end"] if merged else 0)
+        filtered = (system.get("filtered_hallucinations") or []) + (mic.get("filtered_hallucinations") or [])
     else:
         merged = system["segments"]
         duration = system["duration_sec"]
         track_stats = {}
+        filtered = system.get("filtered_hallucinations") or []
     return {
         "language": language,
         "duration_sec": float(duration),
         "segments": merged,
+        "filtered_hallucinations": filtered,
         "source": " + ".join(filter(None, [Path(system_path).name, Path(mic_path).name if mic_path else None])),
         "model": system.get("model", model_size),
         "device": system.get("device", device),

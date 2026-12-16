@@ -1,0 +1,91 @@
+"""跨面试积累的术语词库（LLM 校准时发现，供后续校正参考）。
+
+词库只保存“误写 -> 正确写法”，不直接做全文硬替换；它进入提示词，
+由模型结合上下文判断，避免把正常的“付款”改错成“父块”等。
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+from . import config
+
+
+def path(data_dir: str | Path | None = None) -> Path:
+    return config.data_dir(data_dir) / "glossary.json"
+
+
+def load(data_dir: str | Path | None = None) -> dict:
+    p = path(data_dir)
+    if p.exists():
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(doc, dict):
+                doc.setdefault("entries", [])
+                return doc
+        except Exception:  # noqa: BLE001
+            pass
+    return {"entries": [], "updated_at": ""}
+
+
+def terms(data_dir: str | Path | None = None) -> list[str]:
+    """返回已确认、可放进提示词的术语。候选词不自动进入提示词，避免把“JS”改成“TS”。"""
+    doc = load(data_dir)
+    out: list[str] = []
+    for item in doc.get("entries", []):
+        right = str(item.get("right") or "").strip()
+        if item.get("status") == "trusted" and right and right not in out:
+            out.append(right)
+    return out
+
+
+def add_suggestions(
+    data_dir: str | Path | None,
+    suggestions: list[dict],
+    session_id: str,
+) -> list[dict]:
+    """合并模型提出的术语修正；返回本次实际新增/更新的条目。"""
+    doc = load(data_dir)
+    entries: list[dict] = doc.setdefault("entries", [])
+    by_key = {str(e.get("wrong", "")).strip().lower(): e for e in entries}
+    changed: list[dict] = []
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    for raw in suggestions:
+        wrong = str(raw.get("wrong") or raw.get("from") or "").strip()
+        right = str(raw.get("right") or raw.get("to") or "").strip()
+        if not wrong or not right or wrong.lower() == right.lower():
+            continue
+        if len(wrong) < 2:
+            # 单字词误改风险太高（例如“业→应用”），不进入候选词库。
+            continue
+        if len(wrong) > 40 or len(right) > 40 or "\n" in wrong or "\n" in right:
+            continue
+        key = wrong.lower()
+        entry = by_key.get(key)
+        if entry is None:
+            entry = {
+                "wrong": wrong,
+                "right": right,
+                "count": 1,
+                "sessions": [session_id],
+                "source": "llm",
+                "status": "candidate",
+                "created_at": now,
+            }
+            entries.append(entry)
+            by_key[key] = entry
+        else:
+            entry["right"] = right
+            entry["count"] = int(entry.get("count", 0)) + 1
+            sessions = entry.setdefault("sessions", [])
+            if session_id not in sessions:
+                sessions.append(session_id)
+            entry["updated_at"] = now
+        changed.append(entry)
+    if changed:
+        doc["updated_at"] = now
+        p = path(data_dir)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    return changed

@@ -7,20 +7,20 @@
 PAGE_CSS = r"""
 :root {
   color-scheme: light;
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-soft: #f9fafb;
-  --ink: #101828;
-  --muted: #667085;
-  --line: #e4e7ec;
-  --accent: #0f766e;
-  --accent-strong: #115e59;
-  --accent-soft: #ecfdf3;
-  --danger: #d92d20;
+  --bg: #f3f0e8;
+  --surface: #fffdf8;
+  --surface-soft: #faf7ef;
+  --ink: #1b211e;
+  --muted: #67746e;
+  --line: #e3ddd1;
+  --accent: #0d6b5f;
+  --accent-strong: #084f46;
+  --accent-soft: #e6f2ee;
+  --danger: #b42318;
   --danger-soft: #fef3f2;
-  --ok: #067647;
-  --shadow: 0 1px 2px rgba(16, 24, 40, .04);
-  --radius: 14px;
+  --ok: #0b6b5a;
+  --shadow: 0 10px 30px rgba(35, 40, 34, .06);
+  --radius: 16px;
   --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
 }
 * { box-sizing: border-box; }

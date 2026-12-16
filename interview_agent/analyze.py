@@ -6,7 +6,7 @@ from collections import Counter
 
 from . import metrics as metrics_mod
 from .llm import LLM, LLMError
-from .textutil import coverage, jaccard, question_key
+from .textutil import coverage, jaccard, pretty_text, question_key
 
 CATEGORY_RULES: list[tuple[str, list[str]]] = [
     ("寒暄", ["今天就到这里", "后续 hr", "后续hr", "保持联系", "再见", "辛苦你", "谢谢你来"]),
@@ -60,6 +60,29 @@ _CANDIDATE_CLARIFY = re.compile(r"您的意思|你是说|您是说|什么意思|
 _SOFT_ACK_EXTRA = re.compile(r"^(我想想|让我想想|稍等|稍微等一下|嗯哼|好好|好的好的)[，,。.!！?？~\s]*$")
 
 
+def _join_spoken(parts: list[str]) -> str:
+    """把连续语音片段排成自然句子：去掉中文间空格，片段间补逗号。"""
+    out = ""
+    for part in parts:
+        part = pretty_text(part)
+        if not part:
+            continue
+        if not out:
+            out = part
+        elif out[-1] in "，。！？；：、,.!?;:" or part[0] in "，。！？；：、,.!?;:":
+            out += part
+        else:
+            out += "，" + part
+    return out
+
+
+def _finish_sentence(text: str, question: bool = False) -> str:
+    text = pretty_text(text)
+    if not text or text[-1] in "。！？.!?…":
+        return text
+    return text + ("？" if question and _QUESTION_HINT.search(text) else "。")
+
+
 def _is_question(text: str) -> bool:
     text = (text or "").strip()
     if not text or _SOFT_ACK.match(text) or _DEVICE_TALK.search(text):
@@ -104,11 +127,15 @@ def pair_qa(segments: list[dict], display_segments: list[dict] | None = None) ->
         nonlocal current
         answer_chars = re.sub(r"[\s，,。.!！?？~]", "", (current or {}).get("answer", ""))
         if current and current["question_segments"] and current["answer_segments"] and len(answer_chars) >= 4:
+            current["question"] = _finish_sentence(current["question"], question=True)
+            current["answer"] = _finish_sentence(current["answer"])
             pairs.append(current)
         current = None
 
     for turn in turns:
-        text = " ".join(str(s.get("text", "")) for s in turn["shown"]).strip()
+        raw_parts = [str(s.get("text", "")) for s in turn["shown"]]
+        text = " ".join(raw_parts).strip()
+        spoken = _join_spoken(raw_parts)
         if turn["speaker"] == "candidate":
             if _SOFT_ACK.match(text) or _SOFT_ACK_EXTRA.match(text):
                 continue
@@ -124,7 +151,7 @@ def pair_qa(segments: list[dict], display_segments: list[dict] | None = None) ->
             if current is None:
                 current = new_pair()
             current["answer_segments"].extend(turn["raw"])
-            current["answer"] = f"{current['answer']} {text}".strip()
+            current["answer"] = _join_spoken([current["answer"], spoken]) if current["answer"] else spoken
         else:
             if not _is_question(text):
                 continue
@@ -140,15 +167,27 @@ def pair_qa(segments: list[dict], display_segments: list[dict] | None = None) ->
             ]
             if not question_parts:
                 continue
+            # 连续说话里常把“行/那个/被贴住了/时间差不多了”这类转场和真正的问题
+            # 并成一轮；只保留从第一个带问题线索的片段开始的内容。
+            first_q = next(
+                (
+                    i
+                    for i, (_, seg) in enumerate(question_parts)
+                    if _QUESTION_HINT.search(str(seg.get("text", "")))
+                    or _QUESTION_END.search(str(seg.get("text", "")))
+                ),
+                0,
+            )
+            question_parts = question_parts[first_q:]
             if current and current["answer_segments"]:
                 close()
             if current is None:
                 current = new_pair()
             current["question_segments"].extend(raw_seg for raw_seg, _ in question_parts)
-            question_text = " ".join(
-                str(shown_seg.get("text", "")) for _, shown_seg in question_parts
-            ).strip()
-            current["question"] = f"{current['question']} {question_text}".strip()
+            question_text = _join_spoken(
+                [str(shown_seg.get("text", "")) for _, shown_seg in question_parts]
+            )
+            current["question"] = _join_spoken([current["question"], question_text]) if current["question"] else question_text
     close()
     return pairs
 

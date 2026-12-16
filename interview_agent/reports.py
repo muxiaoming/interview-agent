@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from .markdown_view import render_markdown, render_standalone_html
-from .textutil import fmt_duration, fmt_ts, pct
+from .textutil import fmt_duration, fmt_ts, pct, pretty_text
 
 _REPORT_TITLES = {
     "01_原始转录.md": "01 原始转录",
@@ -56,8 +56,22 @@ def _pct(x, digits=1) -> str:
 def render_raw(meta: dict, segments: list[dict], analysis: dict) -> str:
     dur = max((s["end"] for s in segments), default=0)
     counts = Counter(s["speaker"] for s in segments)
+    filtered = analysis.get("filtered_hallucinations") or []
+    filter_note = (
+        f"已自动剔除 **{len(filtered)}** 处已知 Whisper 字幕幻觉（如“请不吝点赞…”，原句保留在 `transcript.filtered.json`）。"
+        if filtered
+        else ""
+    )
+    if analysis.get("corrected"):
+        source_note = (
+            "本文件是**逐段校正稿**：在 ASR 原始转写基础上做了术语和语义校正，"
+            "保留原分段与时间戳，不删句、不合并；未改动的 ASR 原文保留在 "
+            "`transcript.raw.json`，可用于追溯。"
+        )
+    else:
+        source_note = "本文件保留 ASR 原始输出，**不做语义删改**，用于核对与追溯。"
     intro = (
-        f"本文件保留 ASR 原始输出，**不做任何删改**，用于核对与追溯。\n\n"
+        f"{source_note}{filter_note}\n\n"
         f"- 总时长：{fmt_duration(dur)}\n"
         f"- 面试官发言：{counts.get('interviewer', 0)} 段\n"
         f"- 我的发言：{counts.get('candidate', 0)} 段\n"
@@ -66,19 +80,25 @@ def render_raw(meta: dict, segments: list[dict], analysis: dict) -> str:
     body = []
     for s in segments:
         who = {"interviewer": "面试官", "candidate": "我"}.get(s["speaker"], "未知")
-        body.append(f"**[{fmt_ts(s['start'])}] {who}**：{s['text']}")
+        body.append(f"**[{fmt_ts(s['start'])}] {who}**：{pretty_text(s['text'])}")
     return _header("01 原始转录", meta, intro) + "\n\n".join(body) + "\n"
 
 
 def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, analysis: dict) -> str:
+    llm_used = bool(analysis.get("llm_used"))
     draft_note = (
         "当前是待确认的转写稿，`03 问题与回答质量` 等 AI 报告尚未生成。"
         if norm_stats.get("draft")
         else "相关疑点保留在 `03 问题与回答质量` 中。"
     )
+    fact_note = (
+        "已做 AI 术语/语义校正，但仍可能有漏改或改错，请人工确认。"
+        if llm_used
+        else "**未改动事实**：口误与事实性错误不会被静默改写。"
+    )
     intro = (
         "已删除：语气词（嗯/啊/呃/额/哦）、无意义重复（那个那个、就是就是）、结巴式重复。\n\n"
-        f"**未改动事实**：口误与事实性错误不会被静默改写；{draft_note}\n\n"
+        f"{fact_note}{draft_note}\n\n"
         "同一位说话人连续说的话已合并成完整的问题/回答；只展示有效问答，逐句原文见 `01 原始转录`。\n\n"
         f"- 清洗前字数（中文按字/英文按词）：{norm_stats.get('units_before', 0)}\n"
         f"- 清洗后字数：{norm_stats.get('units_after', 0)}\n"
@@ -92,7 +112,7 @@ def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, a
     )
     if norm_stats.get("llm_error"):
         intro += f"\n> AI 校正失败：{_cell(norm_stats['llm_error'], 160)}\n"
-    if norm_stats.get("draft"):
+    if norm_stats.get("draft") and not llm_used:
         intro += "\n> 当前仅完成转写与规则整理，**尚未调用大模型**；请人工确认 02 后再生成复盘。\n"
     body = []
     qa_turns = analysis.get("qa") or []
@@ -100,14 +120,14 @@ def render_normalized(meta: dict, norm_segments: list[dict], norm_stats: dict, a
         for q in qa_turns:
             body.append(
                 f"### Q{q['id']} · [{fmt_ts(q['start'])}]\n\n"
-                f"**面试官**：{q['question']}\n\n"
-                f"**我**：{q['answer']}"
+                f"**面试官**：{pretty_text(q['question'])}\n\n"
+                f"**我**：{pretty_text(q['answer'])}"
             )
     else:
         # 兼容旧会话：没有 qa 结构时退回逐段展示。
         for s in norm_segments:
             who = {"interviewer": "面试官", "candidate": "我"}.get(s["speaker"], "未知")
-            body.append(f"**[{fmt_ts(s['start'])}] {who}**：{s['text']}")
+            body.append(f"**[{fmt_ts(s['start'])}] {who}**：{pretty_text(s['text'])}")
     return _header("02 问答实录", meta, intro) + "\n\n".join(body) + "\n"
 
 
@@ -394,7 +414,15 @@ def write_session_reports(sess_dir: str | Path, meta: dict, segments: list[dict]
     return out
 
 
-def write_draft_reports(sess_dir: str | Path, meta: dict, segments: list[dict], norm_segments: list[dict], norm_stats: dict) -> list[Path]:
+def write_draft_reports(
+    sess_dir: str | Path,
+    meta: dict,
+    segments: list[dict],
+    norm_segments: list[dict],
+    norm_stats: dict,
+    filtered_hallucinations: list[dict] | None = None,
+    corrected: bool = False,
+) -> list[Path]:
     """只生成 01/02，不调用 LLM，也不生成 03–06。"""
     from .analyze import categorize, pair_qa
 
@@ -413,8 +441,21 @@ def write_draft_reports(sess_dir: str | Path, meta: dict, segments: list[dict], 
             }
         )
     files = {
-        "01_原始转录.md": render_raw(meta, segments, {"llm_used": False}),
-        "02_归一化转录.md": render_normalized(meta, norm_segments, {**norm_stats, "draft": True}, {"qa": qa, "llm_used": False}),
+        "01_原始转录.md": render_raw(
+            meta,
+            segments,
+            {
+                "llm_used": False,
+                "filtered_hallucinations": filtered_hallucinations or [],
+                "corrected": corrected,
+            },
+        ),
+        "02_归一化转录.md": render_normalized(
+            meta,
+            norm_segments,
+            {**norm_stats, "draft": True},
+            {"qa": qa, "llm_used": bool(meta.get("llm_used"))},
+        ),
     }
     out: list[Path] = []
     subtitle = " · ".join(

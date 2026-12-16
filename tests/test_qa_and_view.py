@@ -53,6 +53,19 @@ def test_device_chatter_does_not_drop_self_introduction() -> None:
     assert "周子齐" in pairs[0]["answer"]
 
 
+def test_qa_join_uses_commas_instead_of_cjk_spaces() -> None:
+    segs = [
+        _seg("interviewer", 0, 4, "这种情况怎么处理"),
+        _seg("interviewer", 4, 8, "重试还是降级"),
+        _seg("candidate", 8, 20, "这种就是超时的话 就是要搭配这个重试"),
+        _seg("candidate", 20, 30, "重试然后指数退避"),
+    ]
+    pairs = pair_qa(segs)
+    assert len(pairs) == 1
+    assert "这种情况怎么处理，重试还是降级？" == pairs[0]["question"]
+    assert "这种就是超时的话就是要搭配这个重试，重试然后指数退避。" == pairs[0]["answer"]
+
+
 def test_markdown_is_rendered_and_sanitized() -> None:
     html = render_markdown("# 标题\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<script>alert(1)</script>")
     assert "<h1>标题</h1>" in html

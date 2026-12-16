@@ -8,11 +8,24 @@ import re
 
 # canonical -> 常见 ASR 误写。匹配按大小写不敏感、英文词边界处理。
 DEFAULT_TERMS: dict[str, list[str]] = {
-    "PgSQL": ["pg sql", "pgsql", "postgresql", "postgres", "pg"],
+    "PgSQL": ["pgcircle", "pgcircule", "pg circle", "pg circule", "pg sql", "pgsql", "postgresql", "postgres", "pg"],
     "Agent": ["agent", "engine"],
     "ES": ["es"],
     "JS": ["js", "gs"],
+    "NestJS": ["nasa js", "nasa gs", "nest js", "nestjs"],
     "MinerU": ["mail.io", "manon u", "miner u"],
+    "RAG": ["rag", "lag"],
+    "父块": ["付款", "复块", "副块", "副款", "复款"],
+    "父chunk": ["复chunk", "副chunk"],
+    "子块": ["纸块"],
+    "向量": ["项链"],
+    "去重": ["去从"],
+    "精排": ["金牌"],
+    "倒数排名融合": ["找出排名融合", "导致排名融合"],
+    "技术栈": ["技术战", "技术站"],
+    "列名": ["列明"],
+    "图谱": ["toop"],
+    "chunk": ["券口", "chank"],
 }
 
 
