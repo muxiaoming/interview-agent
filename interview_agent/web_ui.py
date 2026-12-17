@@ -296,6 +296,95 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
   .rail-foot { display: none; }
   .main { padding: 20px 16px 48px; }
 }
+
+/* 工作台：与面试库/报告页共用同一套纸张、墨色和间距 */
+.wb-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 4px 0 22px; }
+.wb-eyebrow { margin-bottom: 7px; color: #a36a00; font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+.wb-head h1 { margin: 0 0 8px; color: var(--ink); font-family: Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 32px; font-weight: 600; line-height: 1.2; letter-spacing: .01em; }
+.wb-sub { max-width: 68ch; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.wb-head-link { flex: none; padding-bottom: 4px; color: var(--accent); font-size: 13px; white-space: nowrap; }
+.wb-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .78fr); gap: 18px; align-items: start; }
+.wb-card { padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+.wb-card h2 { margin: 0; color: var(--ink); font-family: Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 19px; font-weight: 600; line-height: 1.35; }
+.wb-card-head, .wb-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.wb-section-head { align-items: center; margin-bottom: 12px; }
+.wb-muted { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.wb-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.wb-pill::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+.wb-pill.muted { background: var(--surface-soft); color: var(--muted); font-weight: 500; }
+.wb-pill.muted::before { display: none; }
+.wb-pill.rec { background: var(--danger-soft); color: var(--danger); }
+.wb-pill.busy { background: var(--accent-soft); color: var(--accent-strong); }
+.wb-pill.done { background: var(--accent-soft); color: var(--ok); }
+.wb-timer-row { display: flex; align-items: center; gap: 18px; margin: 22px 0 18px; padding: 15px 17px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 14px; }
+.wb-timer { color: var(--ink); font-family: Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 46px; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -.02em; }
+.wb-timer-meta { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.wb-timer-meta strong { color: var(--ink); font-size: 13px; font-weight: 600; }
+.wb-timer-meta span { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.wb-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.wb-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 10px; font-size: 14px; font-weight: 600; }
+.wb-actions .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.wb-actions .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.wb-actions .btn.danger { background: var(--danger-soft); border-color: #efd2cc; color: var(--danger); }
+.wb-actions .btn.danger:hover { background: #fbe5e1; }
+.wb-consent { display: flex; align-items: flex-start; gap: 9px; margin-top: 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.wb-consent input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); }
+.wb-error { min-height: 18px; margin: 8px 0 0; color: var(--danger); font-size: 12.5px; line-height: 1.5; }
+.wb-divider { margin: 14px 0; border-top: 1px solid var(--line); }
+.wb-probe-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.wb-probe-row .btn { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 13px; border-radius: 9px; font-size: 12.5px; }
+.wb-probe-result { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.wb-side { display: flex; flex-direction: column; gap: 14px; }
+.wb-side-card { padding: 18px 20px; }
+.wb-side-card h2 { margin-bottom: 14px; }
+.wb-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.wb-steps li { display: flex; align-items: flex-start; gap: 10px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.wb-steps li > span { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 700; }
+.wb-steps p { margin: 0; }
+.wb-out { display: block; margin-top: 10px; padding: 9px 10px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 9px; color: var(--ink); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.wb-recent { margin-top: 18px; }
+.wb-small-link { flex: none; color: var(--accent); font-size: 12px; }
+.wb-recent .recording { margin-top: 10px; padding: 0; overflow: hidden; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; }
+.wb-recent .recording:first-child { margin-top: 0; }
+.wb-recent .recording.newest { margin: 0; padding: 0; background: var(--surface); border-color: #bad9d2; box-shadow: inset 3px 0 0 var(--accent); }
+.wb-recent .recording summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; }
+.wb-recent .recording summary:hover { background: rgba(13, 107, 95, .04); }
+.wb-recent .rec-title { color: var(--ink); font-size: 13px; font-weight: 600; }
+.wb-recent .rec-sub { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.wb-recent .rec-side { display: flex; align-items: center; gap: 8px; flex: none; color: var(--muted); font-size: 12px; }
+.wb-recent .rec-body { padding: 0 14px 14px; }
+.wb-recent .rec-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.wb-recent .btn { min-height: 34px; padding: 6px 11px; border-radius: 8px; font-size: 12px; }
+.wb-recent .empty { padding: 18px; color: var(--muted); font-size: 13px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+.wb-recent .tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wb-recent .track { padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 11px; }
+.wb-recent .track-label { color: var(--ink); font-size: 12.5px; font-weight: 600; }
+.wb-recent .player { margin: 8px 0 6px; }
+.wb-recent .track-foot { color: var(--muted); font-size: 11px; }
+.wb-two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .78fr); gap: 18px; align-items: start; margin-top: 18px; }
+.wb-table th, .wb-table td { padding: 11px 4px; }
+.wb-table td { font-size: 12.5px; }
+.wb-upload details { margin-top: 12px; }
+.wb-upload summary { color: var(--accent); cursor: pointer; font-size: 12.5px; }
+.wb-upload form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.wb-upload label { display: block; margin-top: 10px; color: var(--muted); font-size: 12px; }
+.wb-upload input[type="text"], .wb-upload input[type="file"] { width: 100%; margin-top: 5px; padding: 9px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: inherit; font-size: 12.5px; }
+.wb-upload .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wb-upload .btn { min-height: 38px; margin-top: 14px; border-radius: 9px; font-size: 12.5px; }
+.wb-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 8px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+@media (max-width: 1050px) {
+  .wb-grid, .wb-two { grid-template-columns: 1fr; }
+  .wb-side { display: grid; grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 620px) {
+  .wb-head { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .wb-head h1 { font-size: 28px; }
+  .wb-card { padding: 16px; border-radius: 14px; }
+  .wb-side { grid-template-columns: 1fr; }
+  .wb-timer { font-size: 38px; }
+  .wb-recent .tracks { grid-template-columns: 1fr; }
+  .wb-upload .form-grid { grid-template-columns: 1fr; }
+}
 """
 
 INDEX_BODY = """
@@ -320,81 +409,98 @@ INDEX_BODY = """
   </aside>
 
   <main class="main">
-    <section class="hero">
-      <div class="record-card">
-        <div class="card-top">
-          <span class="status" id="status-badge">读取状态中</span>
-          <span class="state-note" id="state-note">正在连接本地服务</span>
-        </div>
-        <div class="timer" id="elapsed">00:00</div>
-        <div class="timer-label">本次录音时长</div>
+    <header class="wb-head">
+      <div>
+        <div class="wb-eyebrow">Recording</div>
+        <h1>工作台</h1>
+        <p class="wb-sub">面试前先自检，再录一场。录音和转写只保存在这台电脑。</p>
+      </div>
+      <a class="wb-head-link" href="/sessions">打开面试库 →</a>
+    </header>
 
-        <div class="record-actions">
-          <button class="btn primary big" id="btn-start" type="button">
+    <section class="wb-grid">
+      <div class="wb-card wb-record">
+        <div class="wb-card-head">
+          <div>
+            <h2>本次录音</h2>
+            <p class="wb-muted">开始后保持这个窗口打开；结束点“停止录音”。</p>
+          </div>
+          <span class="wb-pill" id="status-badge">读取状态中</span>
+        </div>
+        <div class="wb-timer-row">
+          <div class="wb-timer" id="elapsed">00:00</div>
+          <div class="wb-timer-meta">
+            <strong>录音时长</strong>
+            <span id="state-note">正在连接本地服务</span>
+          </div>
+        </div>
+
+        <div class="wb-actions">
+          <button class="btn primary" id="btn-start" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/></svg>
             <span class="btn-label">开始录音</span>
           </button>
-          <button class="btn danger big" id="btn-stop" type="button" disabled>
+          <button class="btn danger" id="btn-stop" type="button" disabled>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
             <span class="btn-label">停止录音</span>
           </button>
         </div>
 
-        <label class="consent">
+        <label class="wb-consent">
           <input type="checkbox" id="consent">
           <span>我已告知面试官，并确认当地法律允许录音</span>
         </label>
-        <p class="form-error" id="msg" role="status" aria-live="polite"></p>
+        <p class="wb-error" id="msg" role="status" aria-live="polite"></p>
 
-        <div class="divider"></div>
-        <div class="probe-row">
+        <div class="wb-divider"></div>
+        <div class="wb-probe-row">
           <button class="btn ghost" id="btn-probe" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h3l2-5 3 10 2-6 2 3h4"/></svg>
             设备自检（10 秒）
           </button>
-          <div class="probe-summary" id="probe">还没有自检</div>
+          <span class="wb-probe-result" id="probe">还没有自检</span>
         </div>
       </div>
 
-      <aside class="side">
-        <div class="side-card">
-          <h2>录音前</h2>
-          <ol class="steps">
-            <li><span class="step-num">1</span><span>让如流/会议播放声音，点一次 <b>设备自检</b>。</span></li>
-            <li><span class="step-num">2</span><span>确认“对方”和“我”都有电平，再点 <b>开始录音</b>。</span></li>
-            <li><span class="step-num">3</span><span>面试结束点停止；第一条展开后可直接试听。要分析，到“录音库”打开这场面试。</span></li>
+      <aside class="wb-side">
+        <section class="wb-card wb-side-card">
+          <h2>录音前检查</h2>
+          <ol class="wb-steps">
+            <li><span>1</span><p>让会议播放声音，点一次 <b>设备自检</b>。</p></li>
+            <li><span>2</span><p>确认“对方”和“我”都有电平，再点 <b>开始录音</b>。</p></li>
+            <li><span>3</span><p>结束后停止录音；要分析，到 <a href="/sessions">面试库</a> 打开这场。</p></li>
           </ol>
-        </div>
-        <div class="side-card">
+        </section>
+        <section class="wb-card wb-side-card">
           <h2>输出位置</h2>
-          <code class="out" id="out">—</code>
-          <p class="muted small" style="margin:8px 0 0">录音只保存在本机 <code>data/raw/</code>，不会自动上传。</p>
-        </div>
+          <code class="wb-out" id="out">—</code>
+          <p class="wb-muted">录音只保存在本机 <code>data/raw/</code>，不会自动上传。</p>
+        </section>
       </aside>
     </section>
 
-    <section class="section-card" id="recent">
-      <div class="section-head">
+    <section class="wb-card wb-recent" id="recent">
+      <div class="wb-section-head">
         <h2>最近录音</h2>
-        <span class="muted">展开试听；分析在录音库的面试详情里</span>
+        <span class="wb-muted">展开试听；分析在面试库的详情里</span>
       </div>
       <div class="recent-list" id="recent-list">
         <div class="empty">加载中…</div>
       </div>
     </section>
 
-    <div class="two-col" id="sessions">
-      <section class="section-card" style="margin-top:0">
-        <div class="section-head"><h2>最近会话</h2><a href="/cross" class="small">跨场分析</a></div>
-        <table class="table">
+    <div class="wb-two" id="sessions">
+      <section class="wb-card wb-sessions">
+        <div class="wb-section-head"><h2>最近面试</h2><a href="/sessions" class="wb-small-link">查看全部 →</a></div>
+        <table class="table wb-table">
           <thead><tr><th>会话</th><th>状态</th></tr></thead>
           <tbody><!--SESSIONS--></tbody>
         </table>
       </section>
 
-      <section class="section-card upload-card" style="margin-top:0">
-        <div class="section-head"><h2>手机文件上传</h2><span class="pill">可选</span></div>
-        <p class="muted small" style="margin:0">手机和电脑同一 Wi-Fi 时，在手机浏览器打开本机局域网地址；上传后自动转写分析。</p>
+      <section class="wb-card wb-upload">
+        <div class="wb-section-head"><h2>手机文件上传</h2><span class="wb-pill muted">可选</span></div>
+        <p class="wb-muted">手机和电脑同一 Wi-Fi 时，在手机浏览器打开本机局域网地址；上传后自动转写分析。</p>
         <details>
           <summary>打开上传表单</summary>
           <form action="/upload" method="post" enctype="multipart/form-data">
@@ -411,7 +517,7 @@ INDEX_BODY = """
       </section>
     </div>
 
-    <footer class="footer">
+    <footer class="wb-footer">
       <span>录音前请确认知情同意；录音只留在本机。</span>
       <span>本地服务 · <code>127.0.0.1:8765</code></span>
     </footer>
@@ -686,7 +792,7 @@ INDEX_BODY = """
     const job = s.job || "";
     const isRecording = job === "recording";
     const busy = !!job || !!state.pending;
-    $("status-badge").className = "status " + (isRecording ? "rec" : job ? "busy" : (s.record ? "done" : ""));
+    $("status-badge").className = "wb-pill " + (isRecording ? "rec" : job ? "busy" : (s.record ? "done" : ""));
     $("status-badge").textContent = state.pending === "start" ? "正在开始" :
       state.pending === "stop" ? "正在停止" : (labels[job] || (s.record ? "已保存" : "空闲"));
     $("state-note").textContent = isRecording ? "正在录制，面试结束再点停止" :

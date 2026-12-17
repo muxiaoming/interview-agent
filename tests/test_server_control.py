@@ -29,7 +29,7 @@ class TestWebConsole(unittest.TestCase):
     def test_index_has_controls(self) -> None:
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        for text in ("开始录音", "停止录音", "设备自检", "最近录音", "录音库", "原始录音"):
+        for text in ("开始录音", "停止录音", "设备自检", "最近录音", "面试库", "原始录音"):
             self.assertIn(text, r.text)
 
     def test_status_shape(self) -> None:
