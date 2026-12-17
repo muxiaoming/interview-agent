@@ -7,6 +7,8 @@ import json
 import urllib.parse
 from pathlib import Path
 
+from .ui_theme import RAIL_CSS, SPA_JS
+
 MANAGE_CSS = r"""
 :root{--bg:#f3f0e8;--surface:#fffdf8;--surface-2:#faf7ef;--ink:#1b211e;--muted:#67746e;--line:#e3ddd1;--accent:#0d6b5f;--accent-strong:#084f46;--accent-soft:#e6f2ee;--gold:#b8873f;--danger:#b42318;--warn:#9a5b0a;--radius:16px;--shadow:0 10px 30px rgba(35,40,34,.06)}
 *{box-sizing:border-box}
@@ -114,6 +116,7 @@ h2{font-size:15px;margin:0 0 12px;letter-spacing:.01em}
 .diff-stats span{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:4px 10px;font-size:12px;color:var(--muted)}
 @media(max-width:960px){.app{grid-template-columns:1fr}.rail{position:sticky;top:0;z-index:20;height:auto;padding:10px 14px;flex-direction:row;align-items:center;gap:10px;overflow-x:auto}.rail .brand{flex:0 0 auto}.rail .brand small,.rail-foot{display:none}.nav{flex-direction:row;gap:2px;flex-wrap:nowrap}.nav a{white-space:nowrap;padding:8px 10px;font-size:13px}.main{padding:22px 16px 50px}.grid,.doc-layout{grid-template-columns:1fr}.doc-side{position:static;flex-direction:row;flex-wrap:wrap}.stats{grid-template-columns:repeat(2,1fr)}.session-card{grid-template-columns:1fr}.session-side{align-items:flex-start}.md{padding:20px 17px}.page-head{align-items:flex-start;flex-direction:column}.seg{grid-template-columns:1fr;gap:6px}.seg .ts{padding-top:0}.audio-row{grid-template-columns:42px 1fr 48px}.change-row{grid-template-columns:1fr}}
 """
+MANAGE_CSS += RAIL_CSS
 
 
 def _e(value: object) -> str:
@@ -159,7 +162,7 @@ def _shell(title: str, body: str, active: str = "sessions") -> str:
   <div class="rail-foot">录音、转写和报告只保存在这台电脑。<br>请仅在你已获得同意的场景下录音。</div>
 </aside>
 <main class="main">{body}</main>
-</div></body></html>"""
+</div><script id="spa-nav" data-spa="1">{SPA_JS}</script></body></html>"""
 
 
 def _status_label(status: str) -> str:

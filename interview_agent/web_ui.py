@@ -4,6 +4,8 @@
 一个主按钮、一个停止按钮、最近录音直接可试听，不把用户丢进文件夹。
 """
 
+from .ui_theme import RAIL_CSS, SPA_JS
+
 PAGE_CSS = r"""
 :root {
   color-scheme: light;
@@ -298,31 +300,31 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
 }
 
 /* 工作台：与面试库/报告页共用同一套纸张、墨色和间距 */
-.wb-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 4px 0 22px; }
-.wb-eyebrow { margin-bottom: 7px; color: #a36a00; font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
-.wb-head h1 { margin: 0 0 8px; color: var(--ink); font-family: Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 32px; font-weight: 600; line-height: 1.2; letter-spacing: .01em; }
-.wb-sub { max-width: 68ch; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.wb-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin: 0 0 24px; }
+.wb-eyebrow { margin-bottom: 5px; color: var(--gold); font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+.wb-head h1 { margin: 0 0 6px; color: var(--ink); font-family: Georgia, "Songti SC", "SimSun", serif; font-size: 30px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+.wb-sub { max-width: 68ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
 .wb-head-link { flex: none; padding-bottom: 4px; color: var(--accent); font-size: 13px; white-space: nowrap; }
 .wb-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .78fr); gap: 18px; align-items: start; }
-.wb-card { padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
-.wb-card h2 { margin: 0; color: var(--ink); font-family: Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 19px; font-weight: 600; line-height: 1.35; }
+.wb-card { padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.wb-card h2 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: .01em; }
 .wb-card-head, .wb-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .wb-section-head { align-items: center; margin-bottom: 12px; }
 .wb-muted { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
-.wb-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; white-space: nowrap; }
-.wb-pill::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
-.wb-pill.muted { background: var(--surface-soft); color: var(--muted); font-weight: 500; }
+.wb-pill { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 3px 9px; border-radius: 99px; background: #eef2ef; color: #4a5a53; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.wb-pill::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; content: ""; }
+.wb-pill.muted { background: var(--surface-soft); color: var(--muted); }
 .wb-pill.muted::before { display: none; }
 .wb-pill.rec { background: var(--danger-soft); color: var(--danger); }
 .wb-pill.busy { background: var(--accent-soft); color: var(--accent-strong); }
 .wb-pill.done { background: var(--accent-soft); color: var(--ok); }
 .wb-timer-row { display: flex; align-items: center; gap: 18px; margin: 22px 0 18px; padding: 15px 17px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 14px; }
-.wb-timer { color: var(--ink); font-family: Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 46px; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -.02em; }
+.wb-timer { color: var(--ink); font-family: var(--mono); font-size: 46px; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -.02em; }
 .wb-timer-meta { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .wb-timer-meta strong { color: var(--ink); font-size: 13px; font-weight: 600; }
 .wb-timer-meta span { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .wb-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.wb-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 10px; font-size: 14px; font-weight: 600; }
+.wb-actions .btn { flex: 1 1 0; min-height: 40px; padding: 0 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
 .wb-actions .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .wb-actions .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
 .wb-actions .btn.danger { background: var(--danger-soft); border-color: #efd2cc; color: var(--danger); }
@@ -332,11 +334,11 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
 .wb-error { min-height: 18px; margin: 8px 0 0; color: var(--danger); font-size: 12.5px; line-height: 1.5; }
 .wb-divider { margin: 14px 0; border-top: 1px solid var(--line); }
 .wb-probe-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.wb-probe-row .btn { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 13px; border-radius: 9px; font-size: 12.5px; }
+.wb-probe-row .btn { min-height: 40px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
 .wb-probe-result { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .wb-side { display: flex; flex-direction: column; gap: 14px; }
-.wb-side-card { padding: 18px 20px; }
-.wb-side-card h2 { margin-bottom: 14px; }
+.wb-side-card { padding: 20px 22px; }
+.wb-side-card h2 { margin-bottom: 12px; }
 .wb-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .wb-steps li { display: flex; align-items: flex-start; gap: 10px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
 .wb-steps li > span { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 700; }
@@ -344,10 +346,10 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
 .wb-out { display: block; margin-top: 10px; padding: 9px 10px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 9px; color: var(--ink); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .wb-recent { margin-top: 18px; }
 .wb-small-link { flex: none; color: var(--accent); font-size: 12px; }
-.wb-recent .recording { margin-top: 10px; padding: 0; overflow: hidden; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; }
+.wb-recent .recording { margin-top: 10px; padding: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .wb-recent .recording:first-child { margin-top: 0; }
 .wb-recent .recording.newest { margin: 0; padding: 0; background: var(--surface); border-color: #bad9d2; box-shadow: inset 3px 0 0 var(--accent); }
-.wb-recent .recording summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; }
+.wb-recent .recording summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; }
 .wb-recent .recording summary:hover { background: rgba(13, 107, 95, .04); }
 .wb-recent .rec-title { color: var(--ink); font-size: 13px; font-weight: 600; }
 .wb-recent .rec-sub { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; }
@@ -370,7 +372,7 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
 .wb-upload label { display: block; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .wb-upload input[type="text"], .wb-upload input[type="file"] { width: 100%; margin-top: 5px; padding: 9px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: inherit; font-size: 12.5px; }
 .wb-upload .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.wb-upload .btn { min-height: 38px; margin-top: 14px; border-radius: 9px; font-size: 12.5px; }
+.wb-upload .btn { min-height: 40px; margin-top: 14px; border-radius: 10px; font-size: 13px; }
 .wb-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 8px; padding-top: 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
 @media (max-width: 1050px) {
   .wb-grid, .wb-two { grid-template-columns: 1fr; }
@@ -387,6 +389,8 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
 }
 """
 
+PAGE_CSS += RAIL_CSS
+
 INDEX_BODY = """
 <div class="app">
   <aside class="rail">
@@ -396,7 +400,7 @@ INDEX_BODY = """
           <path d="M4 12h2.5l1.8-5 3.2 10 2.2-7 1.8 4H20"/>
         </svg>
       </span>
-      <span class="brand-copy"><strong>面试复盘</strong><small>本地录音 · 复盘</small></span>
+      <span>面试复盘<small>本地录音 · 复盘</small></span>
     </a>
     <nav class="nav" aria-label="页面导航">
       <a class="active" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 10v4M19 10v4M8 7v10M16 7v10"/></svg>工作台</a>
@@ -527,6 +531,10 @@ INDEX_BODY = """
 
 <script>
 (function () {
+  if (typeof window.__homeCleanup === "function") {
+    try { window.__homeCleanup(); } catch (e) {}
+    window.__homeCleanup = null;
+  }
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -844,7 +852,8 @@ INDEX_BODY = """
   $("btn-stop").addEventListener("click", () => act("stop", () => post("/api/record/stop")));
 
   refresh();
-  setInterval(refresh, 1500);
+  const refreshTimer = setInterval(refresh, 1500);
+  window.__homeCleanup = () => clearInterval(refreshTimer);
 })();
 </script>
 """

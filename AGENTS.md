@@ -29,6 +29,7 @@ start.cmd
 | `interview_agent/server.py` | FastAPI 路由、任务队列、页面拼装、媒体/文档下载 |
 | `interview_agent/manage_ui.py` | 面试库、原始录音、报告、场次详情、文档页、编辑页的 HTML/CSS |
 | `interview_agent/web_ui.py` | 首页录音台 HTML/CSS/JS |
+| `interview_agent/ui_theme.py` | 各页共享的侧栏样式、按钮/状态样式、SPA 无刷新导航脚本 |
 | `interview_agent/docmgr.py` | 编辑 01/02、重建 01/02、删除派生报告、从当前文本重生成 AI 报告 |
 | `interview_agent/retranscribe.py` | 只转写、只校正、重排 01/02 |
 | `interview_agent/transcribe.py` | faster-whisper 转写、设备选择、置信度 |

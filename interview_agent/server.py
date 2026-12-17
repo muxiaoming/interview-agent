@@ -29,6 +29,7 @@ from .markdown_view import render_markdown
 from .mix_audio import mix_tracks
 from .pipeline import ingest
 from .web_ui import INDEX_BODY, PAGE_CSS
+from .ui_theme import SPA_JS
 
 JOB_Q: queue.Queue = queue.Queue()
 _LOCK = threading.Lock()
@@ -375,7 +376,7 @@ def _page(title: str, body: str) -> str:
 <link rel="icon" href="data:,">
 <title>{html.escape(title)}</title>
 <style>{PAGE_CSS}</style>
-</head><body>{body}</body></html>"""
+</head><body>{body}<script id="spa-nav" data-spa="1">{SPA_JS}</script></body></html>"""
 
 
 def create_app(data_dir: str | Path | None = None):
