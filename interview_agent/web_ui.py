@@ -265,28 +265,59 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* 与面试库/报告页一致：左侧固定导航 */
+.app { display: grid; grid-template-columns: 232px minmax(0, 1fr); width: auto; max-width: none; margin: 0; padding: 0; min-height: 100vh; }
+.rail {
+  position: sticky; top: 0; align-self: start; height: 100vh; padding: 26px 18px 20px;
+  background: #17211d; color: #eef3ef; display: flex; flex-direction: column; gap: 28px;
+}
+.rail .brand { color: #fff; font-weight: 700; letter-spacing: .02em; }
+.rail .brand:hover { text-decoration: none; }
+.rail .brand-copy strong { color: #fff; }
+.rail .brand-copy small { color: #aebdb6; }
+.rail .nav { display: flex; flex-direction: column; flex-wrap: nowrap; width: auto; gap: 4px; }
+.rail .nav a {
+  display: flex; align-items: center; gap: 9px; padding: 10px 12px; border: 0;
+  border-radius: 10px; background: transparent; color: #c9d6d0; font-size: 14px; white-space: nowrap;
+}
+.rail .nav a:hover { background: rgba(255,255,255,.07); color: #fff; text-decoration: none; }
+.rail .nav a.active { background: rgba(13,107,95,.35); color: #fff; font-weight: 600; }
+.rail .nav svg { width: 17px; height: 17px; opacity: .8; flex: none; }
+.rail-foot { margin-top: auto; color: #91a39b; font-size: 12px; line-height: 1.6; border-top: 1px solid rgba(255,255,255,.1); padding-top: 14px; }
+.main { min-width: 0; padding: 30px 38px 64px; }
+@media (max-width: 900px) {
+  .app { display: grid; grid-template-columns: 1fr; width: auto; margin: 0; }
+  .rail { position: static; height: auto; padding: 14px 16px; flex-direction: row; align-items: center; gap: 12px; overflow-x: auto; }
+  .rail .brand { flex: none; }
+  .rail .brand-copy small { display: none; }
+  .rail .nav { flex-direction: row; flex-wrap: nowrap; width: auto; margin-left: auto; }
+  .rail .nav a { padding: 8px 10px; font-size: 13px; }
+  .rail-foot { display: none; }
+  .main { padding: 20px 16px 48px; }
+}
 """
 
 INDEX_BODY = """
 <div class="app">
-  <header class="topbar">
-    <a class="brand" href="/" aria-label="回到录音首页">
+  <aside class="rail">
+    <a class="brand" href="/" aria-label="回到工作台">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 12h2.5l1.8-5 3.2 10 2.2-7 1.8 4H20"/>
         </svg>
       </span>
-      <span class="brand-copy"><strong>面试录音</strong><small>本地 · 私密</small></span>
+      <span class="brand-copy"><strong>面试复盘</strong><small>本地录音 · 复盘</small></span>
     </a>
     <nav class="nav" aria-label="页面导航">
-      <a class="active" href="/">录音</a>
-      <a href="/sessions">录音库</a>
-      <a href="/recordings">原始录音</a>
-      <a href="/docs">报告</a>
-      <a href="/cross">跨场分析</a>
-      <span class="privacy"><span class="privacy-dot"></span>只在本机运行</span>
+      <a class="active" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 10v4M19 10v4M8 7v10M16 7v10"/></svg>工作台</a>
+      <a href="/sessions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/></svg>面试库</a>
+      <a href="/docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l3 3v15H6z"/><path d="M9 11h6M9 15h6"/></svg>报告</a>
+      <a href="/recordings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>原始录音</a>
+      <a href="/cross"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V9M10 18V5M16 18v-7M22 18H2"/></svg>跨场分析</a>
     </nav>
-  </header>
+    <div class="rail-foot">录音、转写和报告只保存在这台电脑。<br>请仅在你已获得同意的场景下录音。</div>
+  </aside>
 
   <main class="main">
     <section class="hero">
