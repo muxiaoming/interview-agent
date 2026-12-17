@@ -121,6 +121,15 @@ LLM_API_KEY=...
 
 `data/interviews.db` 保存面试、录音、问题、提升项等索引；`data/glossary.json` 保存术语修正候选。词库不是“全部自动采信”：人工确认/高置信词条才会用于后续校正。
 
+### 记忆与术语
+
+打开 `/memory` 可以维护两类长期资料：
+
+- **面试背景**：目标岗位方向、技术栈、项目/业务关键词、常用正确术语、不要仅凭词形硬改的词。每场面试的公司/岗位/轮次会自动带入；
+- **术语审核**：AI 校正产生的新候选默认是“待确认”，不会进入后续提示词。人工启用后才会用于校正；也可以禁用或删除。
+
+背景只用于判断术语和语境，不会让 AI 补造经历。AI 校正时，所有请求会按会话保存在 `correction_cache.json`，同一段文本重复校正不会重复调用模型；`AI 修改总览` 会显示 API 批次、缓存命中和 token 用量。
+
 `01` 是逐段校正稿，不是对话体；连续发言被合并成完整问答的是 `02`。编辑 01 会同步同一段文本到 02，编辑 02 也会同步回 01；两份 Markdown 都会重建，不会调用 LLM。改完任意一份都会把旧 AI 报告标记为过期，需要重新生成。
 
 ## AI 转写方案与本机实测
@@ -174,14 +183,14 @@ LLM_API_KEY=...
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-当前测试覆盖录音、导入、会话/报告、文档编辑与删除、网页路由和 LLM 校正。最近一次结果：`75 passed`。
+当前测试覆盖录音、导入、会话/报告、文档编辑与删除、网页路由、记忆/术语审核和 LLM 校正缓存。最近一次结果：`79 passed`。
 
 主要文件：
 
 - `interview_agent/server.py`：FastAPI 本地控制台与任务队列；
 - `interview_agent/manage_ui.py`：面试库、报告、文档和编辑页面；
 - `interview_agent/docmgr.py`：01/02 编辑、重建 01/02、删除派生报告、重新生成 AI 报告；
-- `interview_agent/transcribe.py`、`retranscribe.py`、`correct_llm.py`：转写、重转写和术语校正；
+- `interview_agent/transcribe.py`、`retranscribe.py`、`transcript.py`：转写、重转写和术语校正；
 - `interview_agent/analyze.py`、`reports.py`、`markdown_view.py`：AI 分析、报告和 Markdown 渲染；
 - `interview_agent/web_ui.py`：首页录音台；
 - `start.cmd`：唯一启动入口。

@@ -103,12 +103,17 @@ def save_segments(
         raise ValueError("提交的分段数量与当前文档不一致，请刷新页面后重试")
 
     changed = 0
+    user_terms: list[tuple[str, str]] = []
     for seg, other, edit in zip(segments, normalized if name == RAW_DOC else corrected, edits):
         new_text = str(edit.get("text") or "").strip()
         new_speaker = str(edit.get("speaker") or seg.get("speaker") or "unknown")
         if new_speaker not in {"interviewer", "candidate", "unknown"}:
             new_speaker = seg.get("speaker") or "unknown"
         if new_text and (new_text != seg.get("text") or new_speaker != seg.get("speaker")):
+            if new_text != seg.get("text"):
+                pair = _term_edit(str(seg.get("text") or ""), new_text)
+                if pair:
+                    user_terms.append(pair)
             for target in (seg, other):
                 target["text"] = new_text
                 target["speaker"] = new_speaker
@@ -133,6 +138,11 @@ def save_segments(
         }
     )
     store.save_meta(sess)
+    if user_terms:
+        from . import glossary
+
+        for wrong, right in user_terms:
+            glossary.add_manual(data_dir, wrong, right)
     info = _refresh_draft(sess, corrected=True)
     reports.write_draft_reports(
         sess.dir,
@@ -149,6 +159,24 @@ def save_segments(
             db.init_db(conn)
             db.update_interview_status(conn, sess.meta["interview_id"], "transcribed")
     return {"session_id": sess.id, "changed": changed, "reports_stale": has_reports}
+
+
+def _term_edit(old: str, new: str) -> tuple[str, str] | None:
+    """只把“单处短词替换”的人工修改沉淀为术语，不记录整句改写。"""
+    import difflib
+
+    matcher = difflib.SequenceMatcher(None, old, new)
+    edits = [op for op in matcher.get_opcodes() if op[0] != "equal"]
+    if len(edits) != 1 or edits[0][0] != "replace":
+        return None
+    _, a1, a2, b1, b2 = edits[0]
+    wrong = old[a1:a2].strip()
+    right = new[b1:b2].strip()
+    if not (2 <= len(wrong) <= 30 and 2 <= len(right) <= 30):
+        return None
+    if wrong.lower() == right.lower():
+        return None
+    return wrong, right
 
 
 def _start_of(seg: dict) -> float:

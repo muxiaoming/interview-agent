@@ -23,7 +23,7 @@ try:  # FastAPI 是 Web 可选依赖；CLI/录音不依赖它
 except ImportError:  # pragma: no cover
     Request = object  # type: ignore[assignment,misc]
 
-from . import config, db, docmgr, importer, manage_ui, retranscribe, store
+from . import config, db, docmgr, glossary, importer, manage_ui, profile, retranscribe, store
 from .llm import LLM, LLMError
 from .markdown_view import render_markdown
 from .mix_audio import mix_tracks
@@ -509,6 +509,65 @@ def create_app(data_dir: str | Path | None = None):
             db.init_db(conn)
             linked = {row["id"] for row in db.list_interviews(conn)}
         return HTMLResponse(manage_ui.recordings_page(views, linked))
+
+    @app.get("/memory", response_class=HTMLResponse)
+    def memory_page(request: Request):
+        message = ""
+        error = ""
+        if request.query_params.get("saved"):
+            message = "背景已保存。"
+        elif request.query_params.get("term"):
+            message = "术语已更新。"
+        elif request.query_params.get("deleted"):
+            message = "术语已删除。"
+        if request.query_params.get("error"):
+            error = str(request.query_params.get("error"))[:300]
+        entries = sorted(
+            glossary.entries(data_dir),
+            key=lambda item: (
+                0 if item.get("status") == "trusted" else 1 if item.get("status") == "blocked" else 2,
+                -int(item.get("count") or 0),
+                str(item.get("wrong") or ""),
+            ),
+        )
+        return HTMLResponse(
+            manage_ui.memory_page(profile.load(data_dir), entries, message=message, error=error)
+        )
+
+    @app.post("/memory")
+    async def memory_save(request: Request):
+        form = await request.form()
+        profile.save(data_dir, profile.parse_form(form))
+        return RedirectResponse("/memory?saved=1", status_code=303)
+
+    @app.post("/memory/terms/add")
+    async def memory_term_add(request: Request):
+        form = await request.form()
+        item = glossary.add_manual(data_dir, str(form.get("wrong") or ""), str(form.get("right") or ""))
+        if item is None:
+            return RedirectResponse(
+                "/memory?error=" + urllib.parse.quote("误写至少 2 个字，且正确写法不能为空"),
+                status_code=303,
+            )
+        return RedirectResponse("/memory?term=1", status_code=303)
+
+    @app.post("/memory/terms/{action}")
+    async def memory_term_action(action: str, request: Request):
+        if action not in {"approve", "candidate", "block", "delete"}:
+            raise HTTPException(404, "未知操作")
+        form = await request.form()
+        wrong = str(form.get("wrong") or "")
+        if action == "delete":
+            ok = glossary.delete_entry(data_dir, wrong)
+            url = "/memory?deleted=1" if ok else "/memory?error=" + urllib.parse.quote("词条不存在")
+        else:
+            ok = glossary.set_status(
+                data_dir,
+                wrong,
+                {"approve": "trusted", "candidate": "candidate", "block": "blocked"}[action],
+            )
+            url = "/memory?term=1" if ok else "/memory?error=" + urllib.parse.quote("词条不存在")
+        return RedirectResponse(url, status_code=303)
 
     @app.post("/recordings/{name}/import")
     def recording_import(name: str):

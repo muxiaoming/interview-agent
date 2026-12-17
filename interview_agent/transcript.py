@@ -381,6 +381,9 @@ def correct_segments_llm(
     llm,
     extra_terms: list[str] | None = None,
     audit: bool = False,
+    context: str = "",
+    blocked: list[str] | None = None,
+    cache: dict | None = None,
 ) -> tuple[list[dict], dict]:
     """根据语义校正 ASR 错误，不删除、不合并、不生成报告。
 
@@ -390,7 +393,14 @@ def correct_segments_llm(
     """
     import json
 
-    stats = {"llm_changed": 0, "llm_batches": 0, "units_before": count_units("".join(s["text"] for s in segments))}
+    import hashlib
+
+    stats = {
+        "llm_changed": 0,
+        "llm_batches": 0,
+        "cache_hits": 0,
+        "units_before": count_units("".join(s["text"] for s in segments)),
+    }
     defaults = [
         "PgSQL", "PostgreSQL", "Elasticsearch", "NestJS", "Redis", "MinerU",
         "RAG", "父块", "子块", "向量检索", "关键词检索", "混合检索", "重排", "召回",
@@ -421,6 +431,14 @@ def correct_segments_llm(
         "领域词表（只作参考，不要为了套词而硬改）：" + "、".join(terms) + "。"
         "返回严格 JSON。"
     )
+    if context:
+        system += "\n" + context
+    if blocked:
+        system += (
+            "\n以下词不要仅凭词形硬改；只有在上下文明确是错字/同音错误时才改："
+            + "、".join(blocked[:40])
+            + "。"
+        )
     out = [dict(s) for s in segments]
     chunk_size = 60
     suggestions: list[dict] = []
@@ -436,7 +454,17 @@ def correct_segments_llm(
             "terms 只列短词/短语的误写和正确写法，最多 10 条；没有就返回空数组。\n\n"
             + json.dumps(payload, ensure_ascii=False)
         )
-        data = llm.chat_json(system, user)
+        key_material = f"{getattr(llm, 'model', '')}\n{system}\n{user}"
+        key = hashlib.sha256(key_material.encode("utf-8")).hexdigest()
+        cache_hit = bool(cache is not None and key in cache)
+        if cache_hit:
+            data = cache[key]
+            stats["cache_hits"] += 1
+        else:
+            data = llm.chat_json(system, user)
+            stats["llm_batches"] += 1
+            if cache is not None:
+                cache[key] = data
         items = data.get("segments") or data.get("items") or []
         got: dict[int, str] = {}
         for item in items:
@@ -455,6 +483,8 @@ def correct_segments_llm(
             if new != old:
                 stats["llm_changed"] += 1
                 out[start + local_id]["text"] = new
+        if cache_hit:
+            continue
         for item in data.get("terms") or []:
             if not isinstance(item, dict):
                 continue
@@ -465,7 +495,6 @@ def correct_segments_llm(
                 continue
             seen_terms.add(key)
             suggestions.append({"wrong": wrong, "right": right})
-        stats["llm_batches"] += 1
     stats["units_after"] = count_units("".join(s["text"] for s in out))
     stats["term_suggestions"] = suggestions
     stats["llm_audit"] = bool(audit)

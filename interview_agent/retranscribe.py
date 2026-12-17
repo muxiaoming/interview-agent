@@ -214,6 +214,7 @@ def correct_session(data_dir: str | Path | None, session_id: str, force: bool = 
     不调用分析、不写 03–06，也不改音频和原始分段。
     """
     from . import glossary
+    from . import profile
     from .llm import LLM
     from .termfix import apply_terms
 
@@ -225,6 +226,20 @@ def correct_session(data_dir: str | Path | None, session_id: str, force: bool = 
         raise ValueError("这场已有 AI 报告；AI 校正会把状态退回待确认，请明确确认后重来")
     llm = LLM(enabled=True)
     llm.require()
+    prof = profile.load(data_dir)
+    context = profile.correction_context(prof, sess.meta)
+    blocked = list(dict.fromkeys([*glossary.blocked(data_dir), *prof.get("blocked", [])]))
+    extra_terms = list(dict.fromkeys([*glossary.terms(data_dir), *prof.get("terms", [])]))
+    cache_path = sess.path("correction_cache.json")
+    cache: dict = {}
+    if cache_path.exists():
+        try:
+            cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            cache = {}
+    if not isinstance(cache, dict):
+        cache = {}
+    usage_before = dict(getattr(llm, "usage", {}) or {})
 
     raw_path = sess.path("transcript.raw.json")
     raw = json.loads(raw_path.read_text(encoding="utf-8-sig"))
@@ -272,7 +287,12 @@ def correct_session(data_dir: str | Path | None, session_id: str, force: bool = 
         rules_stats["term_replacements"] += int(st.get("term_replacements", 0))
 
     corrected_first, llm_stats = transcript.correct_segments_llm(
-        rules_segments, llm, extra_terms=glossary.terms(data_dir)
+        rules_segments,
+        llm,
+        extra_terms=extra_terms,
+        context=context,
+        blocked=blocked,
+        cache=cache,
     )
     discovered = glossary.add_suggestions(
         data_dir, llm_stats.get("term_suggestions") or [], sess.id
@@ -281,12 +301,21 @@ def correct_session(data_dir: str | Path | None, session_id: str, force: bool = 
     corrected, audit_stats = transcript.correct_segments_llm(
         corrected_first,
         llm,
-        extra_terms=glossary.terms(data_dir),
+        extra_terms=extra_terms,
         audit=True,
+        context=context,
+        blocked=blocked,
+        cache=cache,
     )
     discovered += glossary.add_suggestions(
         data_dir, audit_stats.get("term_suggestions") or [], sess.id
     )
+    transcript.save_json(cache_path, cache)
+    usage_after = dict(getattr(llm, "usage", {}) or {})
+    token_stats = {
+        key: max(0, int(usage_after.get(key, 0)) - int(usage_before.get(key, 0)))
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+    }
     transcript.save_json(
         sess.path("transcript.corrected.json"),
         {
@@ -314,6 +343,12 @@ def correct_session(data_dir: str | Path | None, session_id: str, force: bool = 
         "llm_changed": int(llm_stats.get("llm_changed", 0)) + int(audit_stats.get("llm_changed", 0)),
         "llm_batches": int(llm_stats.get("llm_batches", 0)) + int(audit_stats.get("llm_batches", 0)),
         "term_replacements": int(rules_stats.get("term_replacements", 0)) + int(norm_stats.get("term_replacements", 0)),
+        "cache_hits": int(llm_stats.get("cache_hits", 0)) + int(audit_stats.get("cache_hits", 0)),
+    }
+    correction_stats = {
+        "api_batches": int(llm_stats.get("llm_batches", 0)) + int(audit_stats.get("llm_batches", 0)),
+        "cache_hits": stats["cache_hits"],
+        **token_stats,
     }
     sess.meta.update(
         {
@@ -325,6 +360,7 @@ def correct_session(data_dir: str | Path | None, session_id: str, force: bool = 
             "correction_passes": 2,
             "glossary_new": len(discovered),
             "transcript_stats": stats,
+            "correction_stats": correction_stats,
             "ai_corrected_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         }
     )

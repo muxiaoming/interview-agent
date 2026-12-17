@@ -7,7 +7,7 @@
 - 运行方式：`start.cmd`（唯一入口）→ `http://127.0.0.1:8765`
 - 产品目标：面试录音 → 本地转写 → 人工确认 01/02 → LLM 生成 03–06 → 可重新生成/删除派生报告
 - 技术栈：Python 3.12、FastAPI、服务端渲染 HTML/原生 JS（无前端构建步骤）、SQLite、faster-whisper
-- 当前基线：`pytest -q` 为 75 passed（2026-12-17）
+- 当前基线：`pytest -q` 为 79 passed（2026-12-17）
 
 ## 常用命令
 
@@ -38,6 +38,7 @@ start.cmd
 | `interview_agent/reports.py` | 01–06 与跨场 Markdown 报告渲染 |
 | `interview_agent/db.py`、`store.py` | SQLite 索引、会话文件与元数据 |
 | `interview_agent/textutil.py`、`termfix.py`、`glossary.py` | 中文标点/空格、术语修正、词库候选 |
+| `interview_agent/profile.py` | 长期背景记忆（岗位、技术栈、项目、禁改词）与提示词上下文 |
 | `tests/` | 单元测试与路由工作流测试 |
 
 ## 硬规则

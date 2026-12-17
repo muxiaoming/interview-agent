@@ -29,6 +29,25 @@ def load(data_dir: str | Path | None = None) -> dict:
     return {"entries": [], "updated_at": ""}
 
 
+def save(data_dir: str | Path | None, doc: dict) -> None:
+    doc["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    p = path(data_dir)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _find(doc: dict, wrong: str) -> dict | None:
+    key = wrong.strip().lower()
+    for item in doc.get("entries", []):
+        if str(item.get("wrong", "")).strip().lower() == key:
+            return item
+    return None
+
+
+def entries(data_dir: str | Path | None = None) -> list[dict]:
+    return list(load(data_dir).get("entries", []))
+
+
 def terms(data_dir: str | Path | None = None) -> list[str]:
     """返回已确认、可放进提示词的术语。候选词不自动进入提示词，避免把“JS”改成“TS”。"""
     doc = load(data_dir)
@@ -38,6 +57,70 @@ def terms(data_dir: str | Path | None = None) -> list[str]:
         if item.get("status") == "trusted" and right and right not in out:
             out.append(right)
     return out
+
+
+def blocked(data_dir: str | Path | None = None) -> list[str]:
+    """用户明确标记为“不要仅凭词形硬改”的词。"""
+    out: list[str] = []
+    for item in load(data_dir).get("entries", []):
+        wrong = str(item.get("wrong") or "").strip()
+        if item.get("status") == "blocked" and wrong and wrong not in out:
+            out.append(wrong)
+    return out
+
+
+def set_status(data_dir: str | Path | None, wrong: str, status: str) -> bool:
+    """把候选术语设为 trusted / blocked / candidate。"""
+    if status not in {"candidate", "trusted", "blocked"}:
+        raise ValueError("术语状态只能是 candidate / trusted / blocked")
+    doc = load(data_dir)
+    item = _find(doc, wrong)
+    if item is None:
+        return False
+    item["status"] = status
+    item["reviewed_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    save(data_dir, doc)
+    return True
+
+
+def delete_entry(data_dir: str | Path | None, wrong: str) -> bool:
+    doc = load(data_dir)
+    key = wrong.strip().lower()
+    kept = [item for item in doc.get("entries", []) if str(item.get("wrong", "")).strip().lower() != key]
+    if len(kept) == len(doc.get("entries", [])):
+        return False
+    doc["entries"] = kept
+    save(data_dir, doc)
+    return True
+
+
+def add_manual(data_dir: str | Path | None, wrong: str, right: str) -> dict | None:
+    """用户手工添加并确认的词条。"""
+    wrong = str(wrong or "").strip()[:40]
+    right = str(right or "").strip()[:40]
+    if len(wrong) < 2 or not right or wrong.lower() == right.lower():
+        return None
+    doc = load(data_dir)
+    item = _find(doc, wrong)
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    if item is None:
+        item = {
+            "wrong": wrong,
+            "right": right,
+            "count": 1,
+            "sessions": [],
+            "source": "user",
+            "status": "trusted",
+            "created_at": now,
+        }
+        doc.setdefault("entries", []).append(item)
+    else:
+        item["right"] = right
+        item["status"] = "trusted"
+        item["source"] = "user"
+        item["updated_at"] = now
+    save(data_dir, doc)
+    return item
 
 
 def add_suggestions(

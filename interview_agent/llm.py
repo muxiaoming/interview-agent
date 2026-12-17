@@ -25,6 +25,12 @@ class LLM:
         self.base_url = (os.environ.get("LLM_BASE_URL") or config.LLM_DEFAULT_BASE_URL).rstrip("/")
         self.model = os.environ.get("LLM_MODEL") or config.LLM_DEFAULT_MODEL
         self.enabled = bool(enabled and self.api_key)
+        self.usage = {
+            "requests": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        }
 
     @property
     def available(self) -> bool:
@@ -71,6 +77,15 @@ class LLM:
                 )
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
+                usage = data.get("usage") if isinstance(data, dict) else None
+                if isinstance(usage, dict):
+                    self.usage["requests"] += 1
+                    prompt = int(usage.get("prompt_tokens") or 0)
+                    completion = int(usage.get("completion_tokens") or 0)
+                    total = int(usage.get("total_tokens") or (prompt + completion))
+                    self.usage["prompt_tokens"] += prompt
+                    self.usage["completion_tokens"] += completion
+                    self.usage["total_tokens"] += total
                 return data["choices"][0]["message"]["content"]
             except urllib.error.HTTPError as exc:
                 body = ""

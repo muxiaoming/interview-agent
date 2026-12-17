@@ -114,6 +114,19 @@ h2{font-size:15px;margin:0 0 12px;letter-spacing:.01em}
 .confirm-input{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px;padding:0 11px;margin:8px 0 12px;font:inherit}
 .diff-stats{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 16px}
 .diff-stats span{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:4px 10px;font-size:12px;color:var(--muted)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.card-head h2{margin:0}
+.term-add{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0 14px;border-bottom:1px solid var(--line)}
+.term-add input{min-height:34px;border:1px solid var(--line);border-radius:8px;padding:0 9px;font:inherit;background:#fff;min-width:150px}
+.term-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #efe9de;flex-wrap:wrap}
+.term-row:last-child{border-bottom:0}
+.term-filter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.term-filter a{border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:12px;color:var(--muted);background:var(--surface)}
+.term-filter a.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.term-arrow{color:var(--muted);margin:0 6px}
+.term-meta{color:var(--muted);font-size:12px;margin-top:3px}
+.term-actions{display:flex;gap:5px;flex-wrap:wrap}
+.term-actions form{margin:0}
 @media(max-width:960px){.app{grid-template-columns:1fr}.rail{position:sticky;top:0;z-index:20;height:auto;padding:10px 14px;flex-direction:row;align-items:center;gap:10px;overflow-x:auto}.rail .brand{flex:0 0 auto}.rail .brand small,.rail-foot{display:none}.nav{flex-direction:row;gap:2px;flex-wrap:nowrap}.nav a{white-space:nowrap;padding:8px 10px;font-size:13px}.main{padding:22px 16px 50px}.grid,.doc-layout{grid-template-columns:1fr}.doc-side{position:static;flex-direction:row;flex-wrap:wrap}.stats{grid-template-columns:repeat(2,1fr)}.session-card{grid-template-columns:1fr}.session-side{align-items:flex-start}.md{padding:20px 17px}.page-head{align-items:flex-start;flex-direction:column}.seg{grid-template-columns:1fr;gap:6px}.seg .ts{padding-top:0}.audio-row{grid-template-columns:42px 1fr 48px}.change-row{grid-template-columns:1fr}}
 """
 MANAGE_CSS += RAIL_CSS
@@ -146,6 +159,7 @@ def _shell(title: str, body: str, active: str = "sessions") -> str:
         ("docs", "/docs", "报告", '<path d="M6 3h9l3 3v15H6z"/><path d="M9 11h6M9 15h6"/>'),
         ("recordings", "/recordings", "原始录音", '<path d="M12 4a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
         ("cross", "/cross", "跨场分析", '<path d="M4 18V9M10 18V5M16 18v-7M22 18H2"/>'),
+        ("memory", "/memory", "记忆与术语", '<path d="M12 4a4 4 0 0 0-4 4v1a4 4 0 0 0 0 7 3 3 0 0 0 4 3V4Z"/><path d="M12 4a4 4 0 0 1 4 4v1a4 4 0 0 1 0 7 3 3 0 0 1-4 3"/>'),
     ]
     nav = "".join(
         f'<a class="{"active" if key == active else ""}" href="{href}">'
@@ -200,6 +214,24 @@ def _doc_actions(sid: str, name: str, *, compact: bool = False) -> str:
 
 def _message(message: str) -> str:
     return f'<div class="notice ok">{_e(message)}</div>' if message else ""
+
+
+def _stats_html(stats: dict | None) -> str:
+    if not isinstance(stats, dict) or not stats:
+        return ""
+    bits = []
+    if stats.get("api_batches") is not None:
+        bits.append(f"API 批次 {int(stats.get('api_batches') or 0)}")
+    if stats.get("cache_hits") is not None:
+        bits.append(f"缓存命中 {int(stats.get('cache_hits') or 0)}")
+    total = int(stats.get("total_tokens") or 0)
+    if total:
+        bits.append(
+            f"tokens {int(stats.get('prompt_tokens') or 0)} / {int(stats.get('completion_tokens') or 0)} / {total}"
+        )
+    if not bits:
+        return ""
+    return "".join(f"<span>{_e(bit)}</span>" for bit in bits)
 
 
 def sessions_page(rows: list, doc_counts: dict[str, int] | None = None, message: str = "") -> str:
@@ -495,7 +527,7 @@ def changes_page(meta: dict, payload: dict, message: str = "") -> str:
         )
     body = f"""<div class="page-head"><div><div class="eyebrow">AI changes</div><h1>本次 AI 修改总览</h1><div class="sub">{_e(meta.get('company') or '未填写公司')} · {_e(payload.get('created_at') or '')} · 模型 {_e(payload.get('model') or '未知')}</div></div><a class="btn" href="/session/{sid}">返回这场面试</a></div>
 {_message(message)}
-<div class="diff-stats"><span>共改动 {len(changes)} 段</span><span>修改前 {int(payload.get('before_segments') or 0)} 段</span><span>修改后 {int(payload.get('after_segments') or 0)} 段</span></div>
+<div class="diff-stats"><span>共改动 {len(changes)} 段</span><span>修改前 {int(payload.get('before_segments') or 0)} 段</span><span>修改后 {int(payload.get('after_segments') or 0)} 段</span>{_stats_html(meta.get('correction_stats'))}</div>
 <div class="notice">AI 仍有漏改和改错的可能。请逐条看高亮，确认后再用于 AI 复盘；修改记录只保存在本机。</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">{confirm}<a class="btn" href="/session/{sid}/edit/{urllib.parse.quote('02_归一化转录.md')}">继续人工修改 02</a></div>
 {body_cards}"""
@@ -553,3 +585,71 @@ def status_page(meta: dict, stage: str, progress: int, message: str = "", error:
     if not error:
         page = page.replace("</head>", '<meta http-equiv="refresh" content="4"></head>')
     return page
+
+
+def memory_page(
+    profile: dict,
+    entries: list[dict],
+    message: str = "",
+    error: str = "",
+    stats: dict | None = None,
+) -> str:
+    """背景记忆 + 术语审核页。候选词不会自动进入 AI 提示词。"""
+    stats = stats or {}
+    p = profile or {}
+
+    def lines(items) -> str:
+        return "\n".join(str(x) for x in (items or []))
+
+    rows = []
+    for item in entries:
+        wrong = str(item.get("wrong") or "")
+        right = str(item.get("right") or "")
+        status = str(item.get("status") or "candidate")
+        label = {"trusted": "已启用", "blocked": "禁用", "candidate": "待确认"}.get(status, status)
+        actions = []
+        if status != "trusted":
+            actions.append(
+                f'<form method="post" action="/memory/terms/approve"><input type="hidden" name="wrong" value="{_e(wrong)}"><button class="btn small primary" type="submit">启用</button></form>'
+            )
+        if status != "candidate":
+            actions.append(
+                f'<form method="post" action="/memory/terms/candidate"><input type="hidden" name="wrong" value="{_e(wrong)}"><button class="btn small" type="submit">设为候选</button></form>'
+            )
+        if status != "blocked":
+            actions.append(
+                f'<form method="post" action="/memory/terms/block"><input type="hidden" name="wrong" value="{_e(wrong)}"><button class="btn small" type="submit">禁用</button></form>'
+            )
+        actions.append(
+            f'<form method="post" action="/memory/terms/delete" onsubmit="return confirm(\'删除词条 {_e(wrong)}？\')"><input type="hidden" name="wrong" value="{_e(wrong)}"><button class="btn small danger" type="submit">删除</button></form>'
+        )
+        rows.append(
+            f'<div class="term-row"><div><b>{_e(wrong)}</b><span class="term-arrow">→</span><b>{_e(right)}</b>'
+            f'<div class="term-meta">{label} · 出现 {int(item.get("count") or 1)} 次 · {_e(item.get("source") or "ai")}</div></div>'
+            f'<div class="term-actions">{"".join(actions)}</div></div>'
+        )
+    term_list = "".join(rows) or '<div class="empty">还没有术语候选。编辑文本或运行 AI 校正后会出现在这里。</div>'
+    body = f"""<div class="page-head"><div><div class="eyebrow">Memory</div><h1>记忆与术语</h1>
+<div class="sub">这里的背景和词条只用于 AI 校正；候选词不会自动进入提示词。每场面试的公司、岗位和轮次会自动带入上下文。</div></div><a class="btn" href="/sessions">返回面试库</a></div>
+{_message(message)}
+{f'<div class="notice" style="border-color:#efcfc9;background:#fff8f6;color:#8f1d12">{_e(error)}</div>' if error else ''}
+<div class="card pad">
+  <div class="card-head"><h2>面试背景</h2><span class="muted">只填关键词，不要贴整份简历</span></div>
+  <form method="post" action="/memory">
+    <label class="field"><span>目标岗位方向</span><input name="role_focus" value="{_e(p.get('role_focus') or '')}" placeholder="例如：后端 / AI Agent 开发"></label>
+    <label class="field"><span>技术栈 / 关键词（逗号或换行分隔）</span><textarea name="stacks" placeholder="Java, Spring, MySQL, Redis">{_e(lines(p.get('stacks')))}</textarea></label>
+    <label class="field"><span>项目 / 业务关键词</span><textarea name="projects" placeholder="知识库、RAG、工单系统">{_e(lines(p.get('projects')))}</textarea></label>
+    <label class="field"><span>常用正确术语</span><textarea name="terms" placeholder="PgSQL, Elasticsearch, ReAct, Plan">{_e(lines(p.get('terms')))}</textarea></label>
+    <label class="field"><span>不要仅凭词形硬改的词</span><textarea name="blocked" placeholder="Go, Plan, ReAct">{_e(lines(p.get('blocked')))}</textarea></label>
+    <div class="form-actions"><button class="btn primary" type="submit">保存背景</button></div>
+  </form>
+</div>
+<div class="card pad" style="margin-top:16px">
+  <div class="card-head"><h2>术语审核</h2><span class="muted">已启用 {sum(1 for e in entries if e.get('status') == 'trusted')} 个 · 待确认 {sum(1 for e in entries if (e.get('status') or 'candidate') == 'candidate')} 个</span></div>
+  <form method="post" action="/memory/terms/add" class="term-add">
+    <input name="wrong" placeholder="误写（至少 2 字）" required><span>→</span><input name="right" placeholder="正确写法" required>
+    <button class="btn small primary" type="submit">手动添加</button>
+  </form>
+  <div class="term-list">{term_list}</div>
+</div>"""
+    return _shell("记忆与术语", body, "memory")
