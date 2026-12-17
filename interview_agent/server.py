@@ -23,7 +23,7 @@ try:  # FastAPI 是 Web 可选依赖；CLI/录音不依赖它
 except ImportError:  # pragma: no cover
     Request = object  # type: ignore[assignment,misc]
 
-from . import config, db, docmgr, importer, manage_ui, store
+from . import config, db, docmgr, importer, manage_ui, retranscribe, store
 from .llm import LLM, LLMError
 from .markdown_view import render_markdown
 from .mix_audio import mix_tracks
@@ -220,6 +220,20 @@ def _regenerate_worker(data_dir: str | Path | None, session_id: str) -> None:
         docmgr.regenerate_reports(data_dir, session_id)
     except Exception:
         pass  # 状态已写入 status.json
+    finally:
+        with _ANALYZE_LOCK:
+            _ANALYZING.discard(session_id)
+
+
+def _correct_worker(data_dir: str | Path | None, session_id: str) -> None:
+    try:
+        retranscribe.correct_session(data_dir, session_id, force=True)
+    except Exception as exc:  # noqa: BLE001
+        try:
+            sess = store.load(data_dir, session_id)
+            store.set_status(sess, "failed", 0, "AI 校正失败", str(exc))
+        except Exception:  # noqa: BLE001
+            pass
     finally:
         with _ANALYZE_LOCK:
             _ANALYZING.discard(session_id)
@@ -509,6 +523,51 @@ def create_app(data_dir: str | Path | None = None):
                 raise HTTPException(400, str(exc)) from exc
         return RedirectResponse(f"/interviews/{urllib.parse.quote(name)}", status_code=303)
 
+    def _linked_for_recording(name: str) -> list[dict]:
+        linked: list[dict] = []
+        for sess in store.list_sessions(data_dir):
+            source = str(sess.meta.get("source_name") or "")
+            if sess.meta.get("interview_id") == name or source.startswith(f"{name}."):
+                linked.append(
+                    {
+                        "id": sess.id,
+                        "company": sess.meta.get("company"),
+                        "role": sess.meta.get("role"),
+                        "status": sess.status.get("stage", ""),
+                    }
+                )
+        return linked
+
+    def _recording_delete_page(name: str, message: str = "", error: str = "") -> HTMLResponse:
+        raw = config.raw_dir(data_dir)
+        files = list(raw.glob(f"{name}.*")) if raw.exists() else []
+        return HTMLResponse(
+            manage_ui.delete_recording_page(
+                name, _linked_for_recording(name), len(files), message=message, error=error
+            )
+        )
+
+    @app.get("/recordings/{name}/delete", response_class=HTMLResponse)
+    def recording_delete_page(name: str, error: str = ""):
+        if not name or Path(name).name != name or "/" in name or "\\" in name:
+            raise HTTPException(400, "非法录音编号")
+        raw = config.raw_dir(data_dir)
+        if not any(raw.glob(f"{name}.*")):
+            raise HTTPException(404, "录音不存在")
+        return _recording_delete_page(name, error=error)
+
+    @app.post("/recordings/{name}/delete")
+    async def recording_delete(name: str, request: Request):
+        form = await request.form()
+        confirm_name = str(form.get("confirm_name", ""))
+        try:
+            docmgr.delete_recording(data_dir, name, confirm_name)
+        except ValueError as exc:
+            return _recording_delete_page(name, error=str(exc))
+        except FileNotFoundError:
+            raise HTTPException(404, "录音不存在")
+        return RedirectResponse("/recordings", status_code=303)
+
     @app.get("/docs", response_class=HTMLResponse)
     def docs_page():
         groups: list[dict] = []
@@ -728,7 +787,9 @@ def create_app(data_dir: str | Path | None = None):
             msg = "报告已移到 archive/trash。"
         elif s.meta.get("regenerated_at"):
             msg = "报告已从当前 01/02 重新生成（没有重新转写）。"
-        return HTMLResponse(manage_ui.session_page(meta, docs, audio, message=msg))
+        return HTMLResponse(
+            manage_ui.session_page(meta, docs, audio, message=msg, changes_count=int(s.meta.get("correction_change_count") or 0))
+        )
 
     @app.get("/session/{sid}/doc/{name}", response_class=HTMLResponse)
     def session_doc(request: Request, sid: str, name: str):
@@ -823,14 +884,44 @@ def create_app(data_dir: str | Path | None = None):
         return RedirectResponse(f"/session/{urllib.parse.quote(sid)}", status_code=303)
 
     @app.post("/session/{sid}/confirm")
-    def session_confirm(sid: str):
+    async def session_confirm(request: Request, sid: str):
         try:
             s = store.load(data_dir, sid)
         except FileNotFoundError:
             raise HTTPException(404, "会话不存在")
-        if s.status.get("stage") == "transcribed":
-            store.set_status(s, "confirmed", 25, "01/02 文本已人工确认，可以生成 AI 报告")
+        form = await request.form()
+        s.meta["confirmed_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        s.meta["pending_review"] = False
+        store.save_meta(s)
+        store.set_status(s, "confirmed", 25, "01/02 文本已人工确认，可以生成 AI 报告")
+        if str(form.get("next") or "") == "changes":
+            return RedirectResponse(f"/session/{urllib.parse.quote(sid)}/changes", status_code=303)
         return RedirectResponse(f"/session/{urllib.parse.quote(sid)}?confirmed=1", status_code=303)
+
+    @app.get("/session/{sid}/changes", response_class=HTMLResponse)
+    def session_changes(sid: str):
+        try:
+            s = store.load(data_dir, sid)
+            payload = docmgr.correction_changes(data_dir, sid)
+        except FileNotFoundError:
+            raise HTTPException(404, "还没有修改记录，请先做一次 AI 校正")
+        meta = {**s.meta, "id": s.id}
+        return HTMLResponse(manage_ui.changes_page(meta, payload))
+
+    @app.post("/session/{sid}/correct")
+    def session_correct(sid: str):
+        ensure_ai_ready()
+        try:
+            s = store.load(data_dir, sid)
+        except FileNotFoundError:
+            raise HTTPException(404, "会话不存在")
+        with _ANALYZE_LOCK:
+            if sid in _ANALYZING:
+                raise HTTPException(409, "这场面试正在处理，请稍候")
+            _ANALYZING.add(sid)
+        store.set_status(s, "correcting", 10, "AI 术语校正中：只改 01/02，不生成 03–06")
+        threading.Thread(target=_correct_worker, args=(data_dir, sid), daemon=True).start()
+        return RedirectResponse(f"/session/{urllib.parse.quote(sid)}", status_code=303)
 
     @app.get("/session/{sid}/files/{name}")
     def session_file(sid: str, name: str, download: str | None = None):

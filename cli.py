@@ -192,7 +192,7 @@ def cmd_correct(args) -> int:
     for sid in sids:
         try:
             print(f"[..] {sid}: AI 术语校正（不生成复盘）…", flush=True)
-            result = correct_session(args.data_dir, sid)
+            result = correct_session(args.data_dir, sid, force=bool(getattr(args, "force", False)))
             print(
                 f"[ok] {sid}: {result['segments']} 段，术语替换 {result['term_replacements']}，"
                 f"AI 改动 {result['llm_changed']} 段 / {result['llm_batches']} 批，LLM={result['llm_used']}",
@@ -333,6 +333,7 @@ def main() -> int:
     p = sub.add_parser("retranscribe", help="仅重新转写并规则整理，不调用大模型")
     p.add_argument("sessions", nargs="*", help="会话 ID；不传则需 --all")
     p.add_argument("--all", action="store_true")
+    p.add_argument("--force", action="store_true", help="已有 AI 报告也重新校正 01/02（不重转写）")
     p.add_argument("--model", default=None)
     p.add_argument("--data-dir", default=None)
     p.add_argument("--no-archive", action="store_true")

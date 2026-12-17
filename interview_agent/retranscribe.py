@@ -207,7 +207,7 @@ def reclean_session(data_dir: str | Path | None, session_id: str) -> dict:
     }
 
 
-def correct_session(data_dir: str | Path | None, session_id: str) -> dict:
+def correct_session(data_dir: str | Path | None, session_id: str, force: bool = False) -> dict:
     """只调用 LLM 校正术语/明显 ASR 错字，不生成 AI 复盘报告。
 
     用于：人工确认 02 之前，先把明显的 PgSQL / RAG / Agent 等术语修好；
@@ -218,8 +218,11 @@ def correct_session(data_dir: str | Path | None, session_id: str) -> dict:
     from .termfix import apply_terms
 
     sess = store.load(data_dir, session_id)
-    if sess.status.get("stage") in {"done", "analyzing", "reporting"}:
-        raise ValueError("这场已有 AI 报告；术语校正会把状态退回待确认，请在页面先确认是否重来")
+    stage = sess.status.get("stage")
+    if stage in {"analyzing", "reporting"}:
+        raise ValueError("这场正在运行 AI 任务，请等它结束")
+    if stage == "done" and not force:
+        raise ValueError("这场已有 AI 报告；AI 校正会把状态退回待确认，请明确确认后重来")
     llm = LLM(enabled=True)
     llm.require()
 
@@ -228,6 +231,13 @@ def correct_session(data_dir: str | Path | None, session_id: str) -> dict:
     if isinstance(raw, list):
         raw = {"segments": raw}
     cleaned, removed = transcript.remove_hallucinations(raw.get("segments", []))
+    prior_01 = sess.path("transcript.corrected.json")
+    before_segments: list[dict] = list(cleaned)
+    if prior_01.exists():
+        try:
+            before_segments = list(json.loads(prior_01.read_text(encoding="utf-8-sig")).get("segments") or [])
+        except Exception:  # noqa: BLE001
+            before_segments = list(cleaned)
     hallucination_stats: dict = {}
     if config.hallucination_audit_enabled():
         try:
@@ -318,7 +328,15 @@ def correct_session(data_dir: str | Path | None, session_id: str) -> dict:
             "ai_corrected_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         }
     )
+    # 已有 03–06 时不能假装它们是最新的：标为 stale，让用户确认后再重生成。
+    from . import docmgr
+
+    derived = ("03_问题与回答质量.md", "04_提升清单.md", "05_表达与状态分析.md", "06_综合复盘.md")
+    has_reports = any((sess.dir / name).exists() for name in derived)
+    sess.meta["reports_stale"] = has_reports
+    sess.meta["confirmed_at"] = None
     store.save_meta(sess)
+    docmgr.save_correction_changes(sess, before_segments, corrected, model=str(getattr(llm, "model", "") or ""))
     reports.write_draft_reports(
         sess.dir,
         sess.meta,
@@ -328,7 +346,7 @@ def correct_session(data_dir: str | Path | None, session_id: str) -> dict:
         filtered_hallucinations=filtered,
         corrected=True,
     )
-    store.set_status(sess, "transcribed", 100, "术语已用 AI 校正，待人工确认 02 后再生成 AI 复盘")
+    store.set_status(sess, "transcribed", 100, "术语已用 AI 校正；请到“修改总览”通读确认，再生成 AI 复盘")
     if sess.meta.get("interview_id"):
         with db.connect(db.db_path(data_dir)) as conn:
             db.init_db(conn)
@@ -342,5 +360,6 @@ def correct_session(data_dir: str | Path | None, session_id: str) -> dict:
         "llm_changed": stats.get("llm_changed", 0),
         "llm_batches": stats.get("llm_batches", 0),
         "glossary_new": len(discovered),
+        "changes": len(docmgr.correction_changes(data_dir, sess.id).get("changes") or []),
         "llm_used": True,
     }

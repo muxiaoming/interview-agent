@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import html
+import difflib
+import json
 import urllib.parse
 from pathlib import Path
 
@@ -99,7 +101,18 @@ h2{font-size:15px;margin:0 0 12px;letter-spacing:.01em}
 .seg textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;background:#fff;line-height:1.65}
 .savebar{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(243,240,232,.94);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px}
 .savebar .spacer{flex:1}
-@media(max-width:960px){.app{grid-template-columns:1fr}.rail{position:sticky;top:0;z-index:20;height:auto;padding:10px 14px;flex-direction:row;align-items:center;gap:10px;overflow-x:auto}.rail .brand{flex:0 0 auto}.rail .brand small,.rail-foot{display:none}.nav{flex-direction:row;gap:2px;flex-wrap:nowrap}.nav a{white-space:nowrap;padding:8px 10px;font-size:13px}.main{padding:22px 16px 50px}.grid,.doc-layout{grid-template-columns:1fr}.doc-side{position:static;flex-direction:row;flex-wrap:wrap}.stats{grid-template-columns:repeat(2,1fr)}.session-card{grid-template-columns:1fr}.session-side{align-items:flex-start}.md{padding:20px 17px}.page-head{align-items:flex-start;flex-direction:column}.seg{grid-template-columns:1fr;gap:6px}.seg .ts{padding-top:0}.audio-row{grid-template-columns:42px 1fr 48px}}
+.change-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.change-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.change-text{font-size:14px;line-height:1.8;overflow-wrap:anywhere}
+.change-text.del del{background:#fde8e4;color:#8f1d12;text-decoration:line-through;border-radius:3px;padding:1px 2px}
+.change-text.ins ins{background:#dff3ea;color:#075546;text-decoration:none;border-radius:3px;padding:1px 2px}
+.change-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;color:var(--muted);font-size:12px}
+.danger-box{border:1px solid #efcfc9;background:#fff8f6;border-radius:16px;padding:20px 22px}
+.danger-box h2{color:#8f1d12}
+.confirm-input{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px;padding:0 11px;margin:8px 0 12px;font:inherit}
+.diff-stats{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 16px}
+.diff-stats span{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:4px 10px;font-size:12px;color:var(--muted)}
+@media(max-width:960px){.app{grid-template-columns:1fr}.rail{position:sticky;top:0;z-index:20;height:auto;padding:10px 14px;flex-direction:row;align-items:center;gap:10px;overflow-x:auto}.rail .brand{flex:0 0 auto}.rail .brand small,.rail-foot{display:none}.nav{flex-direction:row;gap:2px;flex-wrap:nowrap}.nav a{white-space:nowrap;padding:8px 10px;font-size:13px}.main{padding:22px 16px 50px}.grid,.doc-layout{grid-template-columns:1fr}.doc-side{position:static;flex-direction:row;flex-wrap:wrap}.stats{grid-template-columns:repeat(2,1fr)}.session-card{grid-template-columns:1fr}.session-side{align-items:flex-start}.md{padding:20px 17px}.page-head{align-items:flex-start;flex-direction:column}.seg{grid-template-columns:1fr;gap:6px}.seg .ts{padding-top:0}.audio-row{grid-template-columns:42px 1fr 48px}.change-row{grid-template-columns:1fr}}
 """
 
 
@@ -158,6 +171,7 @@ def _status_label(status: str) -> str:
         "confirmed": "已确认转写",
         "analyzing": "分析中",
         "reporting": "生成中",
+        "correcting": "AI 校正中",
         "done": "已完成",
         "failed": "失败",
     }
@@ -283,7 +297,9 @@ def interview_page(row, recordings: list, docs: list, message: str = "", stale: 
     return _shell(row["company"] or "面试详情", body, "sessions")
 
 
-def session_page(meta: dict, docs: list, audio: list[dict], message: str = "") -> str:
+def session_page(
+    meta: dict, docs: list, audio: list[dict], message: str = "", changes_count: int = 0
+) -> str:
     """会话详情（/session/{sid}）：录音 + 文档 + 重新生成。"""
     sid = _e(meta.get("id", ""))
     title = meta.get("company") or "未填写公司"
@@ -294,6 +310,17 @@ def session_page(meta: dict, docs: list, audio: list[dict], message: str = "") -
         if meta.get("status") == "transcribed"
         else ""
     )
+    ai_form = (
+        f'<form method="post" action="/session/{sid}/correct" style="margin:0" '
+        'onsubmit="return confirm(\'AI 校正会调用模型，重写 01/02，并把已有 03–06 标记为过期。继续？\')">'
+        '<input type="hidden" name="force" value="1">'
+        '<button class="btn" type="submit">AI 校正文本</button></form>'
+    )
+    changes_link = (
+        f'<a class="btn small" href="/session/{sid}/changes">查看 AI 修改总览（{int(changes_count)}）</a>'
+        if changes_count
+        else ""
+    )
     audio_html = "".join(
         f'<div class="audio-row"><span class="audio-tag">{_e(a.get("tag", ""))}</span><div><audio controls preload="none" src="{_e(a.get("url", ""))}"></audio><div class="muted">{_e(a.get("name", ""))}</div></div><span class="dur">{_e(a.get("seconds", ""))}</span></div>'
         for a in audio
@@ -301,7 +328,7 @@ def session_page(meta: dict, docs: list, audio: list[dict], message: str = "") -
     body = f"""<div class="page-head"><div><div class="eyebrow">Session</div><h1>{_e(title)}</h1><div class="sub">{_e(meta.get('role') or '未填写岗位')} · {_e(meta.get('round') or '未填写轮次')} · {sid}</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/docs">报告库</a><form method="post" action="/session/{sid}/regenerate" style="margin:0"><button class="btn primary" type="submit">重新生成 AI 报告</button></form></div></div>
 {_message(message)}{stale_notice}
 <div class="grid"><div class="card pad"><h2>录音</h2>{audio_html}<details style="margin-top:14px"><summary class="muted" style="cursor:pointer">录音说明</summary><p class="muted" style="margin:8px 0 0">音频在本地；分析只把文本发给配置的 LLM。原始文件保留在 source/ 和 audio/。</p></details></div>
-<div><div class="card pad"><h2>文档</h2>{_docs_list(docs)}</div><div class="card pad" style="margin-top:14px"><h2>文本工作流</h2><p class="muted" style="margin-top:0">01 是逐段校正稿，02 是问答实录；两者都可以逐段编辑。保存会重建 01/02，并提示旧 AI 报告需要重新生成。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn small" href="/session/{sid}/doc/{urllib.parse.quote('02_归一化转录.md')}">打开 02 问答实录</a>{confirm_html}</div></div></div></div>"""
+<div><div class="card pad"><h2>文档</h2>{_docs_list(docs)}</div><div class="card pad" style="margin-top:14px"><h2>文本工作流</h2><p class="muted" style="margin-top:0">01 是逐段校正稿，02 是问答实录；改任意一份，同一段会同步到另一份。保存后可点“AI 校正文本”再看修改总览，通读确认后再生成 AI 报告。</p><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn small" href="/session/{sid}/doc/{urllib.parse.quote('02_归一化转录.md')}">打开 02 问答实录</a>{changes_link}{ai_form}{confirm_html}</div></div></div></div>"""
     return _shell(title, body, "sessions")
 
 
@@ -316,8 +343,9 @@ def recordings_page(views: list[dict], linked: set[str]) -> str:
         else:
             action = f'<form method="post" action="/recordings/{_e(name)}/import" style="margin:0"><button class="btn small" type="submit">入库并打开</button></form>'
             state = '<span class="pill">原始文件</span>'
+        delete_link = f'<a class="btn small danger" href="/recordings/{urllib.parse.quote(name)}/delete">删除</a>'
         rows.append(
-            f'<div class="card session-card"><div><h3>{_e(name)}</h3><div class="session-meta"><span>{_e((view.get("started_at") or "")[:16].replace("T", " "))}</span><span>对方 {float(view.get("system_seconds") or 0):.1f}s</span><span>我 {float(view.get("mic_seconds") or 0):.1f}s</span></div>{f"<div class=notice style=margin:8px_0_0>{_e(warning)}</div>" if warning else ""}</div><div class="session-side">{state}{action}</div></div>'
+            f'<div class="card session-card"><div><h3>{_e(name)}</h3><div class="session-meta"><span>{_e((view.get("started_at") or "")[:16].replace("T", " "))}</span><span>对方 {float(view.get("system_seconds") or 0):.1f}s</span><span>我 {float(view.get("mic_seconds") or 0):.1f}s</span></div>{f"<div class=notice style=margin:8px_0_0>{_e(warning)}</div>" if warning else ""}</div><div class="session-side">{state}{action}{delete_link}</div></div>'
         )
     content = f'<div class="session-list">{"".join(rows)}</div>' if rows else '<div class="empty">还没有原始录音。</div>'
     body = f"""<div class="page-head"><div><div class="eyebrow">Recordings</div><h1>原始录音</h1><div class="sub">所有录音文件，包括还没入库的场次。</div></div><a class="btn primary" href="/">录一场</a></div>
@@ -361,11 +389,22 @@ def doc_page(meta: dict, docs: list[tuple[str, str]], current: str, content_html
             f'onsubmit="return confirm(\'删除这份报告？会移到 archive/trash，仍可手动恢复。\')">'
             f'<button class="btn small danger" type="submit">删除</button></form>'
         )
+    correct_form = (
+        f'<form method="post" action="/session/{urllib.parse.quote(sid)}/correct" style="margin:0" '
+        'onsubmit="return confirm(\'AI 校正会调用模型，重写 01/02，并把已有 03–06 标记为过期。继续？\')">'
+        '<input type="hidden" name="force" value="1">'
+        '<button class="btn small" type="submit">AI 校正文本</button></form>'
+    )
+    changes_link = (
+        f'<a class="btn small" href="/session/{urllib.parse.quote(sid)}/changes">修改总览（{int(meta.get("correction_change_count") or 0)}）</a>'
+        if meta.get("correction_change_count")
+        else ""
+    )
     stale = '<div class="notice">这份报告可能基于编辑前的文本；请点“重新生成 AI 报告”。</div>' if meta.get("reports_stale") else ""
     body = f"""<div class="page-head"><div><div class="eyebrow">Document</div><h1>{_e(title)}</h1><div class="sub">{_e(meta.get('role') or '未填写岗位')} · {_e(meta.get('round') or '未填写轮次')} · {_e(current)}</div></div><a class="btn" href="/session/{urllib.parse.quote(sid)}">返回这场面试</a></div>
 {_message(message)}{stale}
 <div class="doc-layout"><aside class="doc-side">{tabs}</aside>
-<div class="doc-main"><div class="doc-toolbar">{edit}<form method="post" action="/session/{urllib.parse.quote(sid)}/regenerate" style="margin:0"><button class="btn small" type="submit">重新生成 AI 报告</button></form><span class="spacer"></span><a class="btn small ghost" href="{html_url}">下载离线 HTML</a><a class="btn small ghost" href="{raw_url}">下载 Markdown 原件</a>{delete}</div>
+<div class="doc-main"><div class="doc-toolbar">{edit}{correct_form}{changes_link}<form method="post" action="/session/{urllib.parse.quote(sid)}/regenerate" style="margin:0"><button class="btn small" type="submit">重新生成 AI 报告</button></form><span class="spacer"></span><a class="btn small ghost" href="{html_url}">下载离线 HTML</a><a class="btn small ghost" href="{raw_url}">下载 Markdown 原件</a>{delete}</div>
 <article class="md">{content_html}</article></div></div>"""
     return _shell(_doc_label(current), body, "docs")
 
@@ -385,9 +424,9 @@ def edit_page(meta: dict, docs: list[tuple[str, str]], current: str, segments: l
             f'<textarea name="text_{i}" rows="2" aria-label="第 {i + 1} 段文本">{_e(seg.get("text", ""))}</textarea></div>'
         )
     note = (
-        "01 是逐段校正稿：保存后会按规则重建 02 问答实录；旧 AI 报告会标记为过期。"
+        "01 是逐段校正稿：保存时同一段会同步写入 02 问答实录；旧 AI 报告会标记为过期。"
         if current == "01_原始转录.md"
-        else "02 是归一化稿：只修改展示文本；01 保持原校正稿。保存后 AI 报告需重新生成。"
+        else "02 是问答实录：保存时同一段会同步写入 01 校正稿；旧 AI 报告会标记为过期。"
     )
     body = f"""<div class="page-head"><div><div class="eyebrow">Editor</div><h1>{_e(_doc_label(current))}</h1><div class="sub">{_e(meta.get('company') or '未填写公司')} · {_e(meta.get('role') or '未填写岗位')} · 共 {len(segments)} 段</div></div><a class="btn" href="{_doc_url(sid, current)}">取消</a></div>
 <form method="post" action="/session/{urllib.parse.quote(sid)}/edit/{urllib.parse.quote(current)}">
@@ -395,6 +434,109 @@ def edit_page(meta: dict, docs: list[tuple[str, str]], current: str, segments: l
 <div class="editor">{''.join(rows) or '<div class="empty">没有可编辑的文本</div>'}</div>
 </form>"""
     return _shell(f"编辑 {_doc_label(current)}", body, "docs")
+
+
+def _diff_parts(old: str, new: str, side: str) -> str:
+    import difflib
+
+    sm = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    out: list[str] = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            out.append(_e(old[i1:i2]))
+        elif tag == "delete":
+            if side == "old":
+                out.append(f"<del>{_e(old[i1:i2])}</del>")
+        elif tag == "insert":
+            if side == "new":
+                out.append(f"<ins>{_e(new[j1:j2])}</ins>")
+        elif tag == "replace":
+            if side == "old":
+                out.append(f"<del>{_e(old[i1:i2])}</del>")
+            else:
+                out.append(f"<ins>{_e(new[j1:j2])}</ins>")
+    return "".join(out)
+
+
+def _fmt_change_time(value: object) -> str:
+    try:
+        total = int(float(value))
+    except (TypeError, ValueError):
+        total = 0
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def changes_page(meta: dict, payload: dict, message: str = "") -> str:
+    sid = str(meta.get("id", ""))
+    changes = payload.get("changes") or []
+    cards = []
+    for change in changes:
+        speaker = {"interviewer": "面试官", "candidate": "我"}.get(change.get("speaker"), "未知")
+        before = str(change.get("before") or "")
+        after = str(change.get("after") or "")
+        cards.append(
+            f"""<div class="change-row">
+  <div><div class="change-meta"><b>{speaker}</b><span>第 {int(change.get('index', 0)) + 1} 段</span><span>{_fmt_change_time(change.get('start'))}</span></div>
+  <div class="change-label">修改前</div><div class="change-text del">{_diff_parts(before, after, 'old')}</div></div>
+  <div><div class="change-meta"><b>{speaker}</b><span>第 {int(change.get('index', 0)) + 1} 段</span><span>{_fmt_change_time(change.get('start'))}</span></div>
+  <div class="change-label">修改后</div><div class="change-text ins">{_diff_parts(before, after, 'new')}</div></div>
+</div>"""
+        )
+    body_cards = "".join(cards) or '<div class="empty">这次没有检测到文本差异。</div>'
+    confirm = ""
+    if meta.get("status") == "transcribed":
+        confirm = (
+            f'<form method="post" action="/session/{sid}/confirm" style="margin:0">'
+            '<input type="hidden" name="next" value="changes">'
+            '<button class="btn primary" type="submit">我已通读，确认 01/02</button></form>'
+        )
+    body = f"""<div class="page-head"><div><div class="eyebrow">AI changes</div><h1>本次 AI 修改总览</h1><div class="sub">{_e(meta.get('company') or '未填写公司')} · {_e(payload.get('created_at') or '')} · 模型 {_e(payload.get('model') or '未知')}</div></div><a class="btn" href="/session/{sid}">返回这场面试</a></div>
+{_message(message)}
+<div class="diff-stats"><span>共改动 {len(changes)} 段</span><span>修改前 {int(payload.get('before_segments') or 0)} 段</span><span>修改后 {int(payload.get('after_segments') or 0)} 段</span></div>
+<div class="notice">AI 仍有漏改和改错的可能。请逐条看高亮，确认后再用于 AI 复盘；修改记录只保存在本机。</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">{confirm}<a class="btn" href="/session/{sid}/edit/{urllib.parse.quote('02_归一化转录.md')}">继续人工修改 02</a></div>
+{body_cards}"""
+    return _shell("AI 修改总览", body, "sessions")
+
+
+def delete_recording_page(
+    name: str, linked: list[dict], file_count: int, message: str = "", error: str = ""
+) -> str:
+    linked_html = "".join(
+        f'<li>{_e(item.get("company") or "未填写公司")} · {_e(item.get("role") or "未填写岗位")} · '
+        f'<span class="muted">{_e(item.get("id") or "")}</span></li>'
+        for item in linked
+    )
+    warning = ""
+    if linked:
+        warning = (
+            f'<div class="notice">这会同时删除 {len(linked)} 场由它生成的面试会话（含 01/02 和报告），'
+            '但文件会先移到 data/trash，仍可手动恢复。</div>'
+        )
+    err = f'<div class="notice" style="border-color:#efcfc9;background:#fff8f6;color:#8f1d12">{_e(error)}</div>' if error else ""
+    body = f"""<div class="page-head"><div><div class="eyebrow">Delete recording</div><h1>删除录音</h1><div class="sub">{_e(name)}</div></div><a class="btn" href="/recordings">返回原始录音</a></div>
+{_message(message)}{err}
+<div class="danger-box">
+  <h2>请先核对</h2>
+  <p>即将删除 <b>{int(file_count)}</b> 个原始文件（system/mic/full/mixed 和 json）。</p>
+  {warning}
+  {f'<ul>{linked_html}</ul>' if linked_html else '<p class="muted">没有关联的面试会话，只删除原始文件。</p>'}
+  <form method="post" action="/recordings/{urllib.parse.quote(name)}/delete" onsubmit="return confirm('最后一次确认：删除这组录音？移到 data/trash，不直接永久删除。')">
+    <label class="field"><span class="muted">请输入完整录音编号以确认</span>
+    <input class="confirm-input" id="confirm-name" name="confirm_name" autocomplete="off" placeholder="{_e(name)}" required></label>
+    <button class="btn danger" id="delete-recording-btn" type="submit" disabled>确认删除</button>
+  </form>
+</div>
+<script>
+(function(){{
+  const want = {json.dumps(name, ensure_ascii=False)};
+  const input = document.getElementById('confirm-name');
+  const btn = document.getElementById('delete-recording-btn');
+  function sync(){{ btn.disabled = input.value.trim() !== want; }}
+  input.addEventListener('input', sync); sync();
+}})();
+</script>"""
+    return _shell("删除录音", body, "recordings")
 
 
 def status_page(meta: dict, stage: str, progress: int, message: str = "", error: str = "") -> str:
