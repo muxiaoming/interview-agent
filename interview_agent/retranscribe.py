@@ -387,6 +387,22 @@ def correct_session(data_dir: str | Path | None, session_id: str, force: bool = 
         with db.connect(db.db_path(data_dir)) as conn:
             db.init_db(conn)
             db.update_interview_status(conn, sess.meta["interview_id"], "transcribed")
+    # 让 AI 二审本场新出现的术语候选，减少人工审核；失败不阻断校正。
+    try:
+        from . import termreview
+
+        before_review = dict(getattr(llm, "usage", {}) or {})
+        review = termreview.review_candidates(data_dir, llm, session_id=sess.id)
+        after_review = dict(getattr(llm, "usage", {}) or {})
+        sess.meta["term_review"] = review
+        sess.meta["term_review_tokens"] = {
+            key: max(0, int(after_review.get(key, 0)) - int(before_review.get(key, 0)))
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+        }
+        store.save_meta(sess)
+    except Exception as exc:  # noqa: BLE001
+        sess.meta["term_review"] = {"error": str(exc)[:200]}
+        store.save_meta(sess)
     return {
         "session_id": sess.id,
         "segments": len(norm_segments),

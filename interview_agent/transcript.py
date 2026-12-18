@@ -451,7 +451,9 @@ def correct_segments_llm(
             '{"segments":[{"id":0,"text":"校正后的文本"}],'
             '"terms":[{"wrong":"误写","right":"正确写法"}]}。'
             "id 必须与输入一一对应，不要合并或拆分片段；无法确定时原样返回。"
-            "terms 只列短词/短语的误写和正确写法，最多 10 条；没有就返回空数组。\n\n"
+            "terms 只列真正的 ASR 误识别（同音/近音/漏字）的短词和最小改正，最多 10 条；"
+            "不要列正确术语的同义/同义翻译、缩写扩展、大小写变体或另一个合法术语"
+            "（如 JS→TS、RRF/倒数排名融合、Context Precision/上下文精度都不算误写）；没有就返回空数组。\n\n"
             + json.dumps(payload, ensure_ascii=False)
         )
         key_material = f"{getattr(llm, 'model', '')}\n{system}\n{user}"

@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from interview_agent import glossary, llm as llm_module, profile, transcript
+from interview_agent import server as server_module
 from interview_agent.server import create_app
 
 
@@ -67,6 +68,45 @@ def test_memory_rejects_single_char_term(tmp_path) -> None:
     assert response.status_code == 303
     assert "error=" in response.headers["location"]
     assert glossary.entries(tmp_path) == []
+
+
+def test_memory_extract_prefills_without_saving(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        profile,
+        "extract_from_text",
+        lambda text: profile.normalize(
+            {"role_focus": "AI Agent", "stacks": ["Java", "PgSQL"], "projects": ["知识库"]}
+        ),
+    )
+    client = TestClient(create_app(tmp_path))
+    response = client.post("/memory/extract", data={"text": "我是做 AI Agent 开发的，用 Java 和 PgSQL，做过知识库。"})
+    assert response.status_code == 200
+    assert "AI 已提取背景草稿" in response.text
+    assert 'value="AI Agent"' in response.text
+    assert "知识库" in response.text
+    assert profile.load(tmp_path)["role_focus"] == ""
+
+
+def test_memory_voice_transcribes_then_extracts(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        server_module,
+        "transcribe_file",
+        lambda path: {"segments": [{"text": "我是做 AI Agent 开发的，主要用 Java。"}]},
+    )
+    monkeypatch.setattr(
+        profile,
+        "extract_from_text",
+        lambda text: profile.normalize({"role_focus": "AI Agent", "stacks": ["Java"]}),
+    )
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/memory/voice",
+        files={"audio": ("intro.m4a", b"fake-audio", "audio/mp4")},
+    )
+    assert response.status_code == 200
+    assert "语音已由本地 large-v3 转成文字" in response.text
+    assert 'value="AI Agent"' in response.text
+    assert not list((tmp_path / "tmp").glob("*"))
 
 
 class _FakeLLM:

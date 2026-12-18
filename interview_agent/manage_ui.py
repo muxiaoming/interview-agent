@@ -118,6 +118,8 @@ h2{font-size:15px;margin:0 0 12px;letter-spacing:.01em}
 .card-head h2{margin:0}
 .term-add{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0 14px;border-bottom:1px solid var(--line)}
 .term-add input{min-height:34px;border:1px solid var(--line);border-radius:8px;padding:0 9px;font:inherit;background:#fff;min-width:150px}
+.voice-recorder{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;margin-bottom:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.voice-recorder .btn{min-height:40px}
 .term-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #efe9de;flex-wrap:wrap}
 .term-row:last-child{border-bottom:0}
 .term-filter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -593,6 +595,7 @@ def memory_page(
     message: str = "",
     error: str = "",
     stats: dict | None = None,
+    source_text: str = "",
 ) -> str:
     """背景记忆 + 术语审核页。候选词不会自动进入 AI 提示词。"""
     stats = stats or {}
@@ -633,6 +636,28 @@ def memory_page(
 <div class="sub">这里的背景和词条只用于 AI 校正；候选词不会自动进入提示词。每场面试的公司、岗位和轮次会自动带入上下文。</div></div><a class="btn" href="/sessions">返回面试库</a></div>
 {_message(message)}
 {f'<div class="notice" style="border-color:#efcfc9;background:#fff8f6;color:#8f1d12">{_e(error)}</div>' if error else ''}
+<div class="card pad" style="margin-bottom:16px">
+  <div class="card-head"><h2>AI 提取背景</h2><span class="muted">直接说一段，或输入文字</span></div>
+  <div class="voice-recorder">
+    <button class="btn primary" id="voice-start" type="button">直接说一段</button>
+    <span class="muted" id="voice-status">点一下开始录音，再点一次停止并自动转写</span>
+  </div>
+  <form id="voice-submit" method="post" action="/memory/voice" enctype="multipart/form-data" hidden>
+    <input type="file" name="audio" id="voice-file">
+  </form>
+  <form method="post" action="/memory/extract">
+    <label class="field"><span>粘贴一段自我介绍、简历片段或项目说明</span><textarea name="text" rows="4" placeholder="例如：我是做 AI Agent 开发的，主要用 Java、Spring、PgSQL 和 Elasticsearch，做过知识库和 RAG 项目……"></textarea></label>
+    <div class="form-actions"><button class="btn primary" type="submit">AI 提取背景</button></div>
+  </form>
+  <details style="margin-top:14px"><summary class="muted">上传已有语音文件（备用）</summary>
+    <form method="post" action="/memory/voice" enctype="multipart/form-data" style="margin-top:10px">
+      <label class="field"><span>选择语音文件（先由本地 large-v3 转成文字，再 AI 提取）</span><input type="file" name="audio" accept=".wav,.m4a,.mp3,.aac,.webm,.ogg,.flac"></label>
+      <div class="form-actions"><button class="btn" type="submit">转写并提取</button></div>
+    </form>
+  </details>
+  <p class="muted" style="margin:12px 0 0">提取结果只预填下面的表单，<b>不会自动保存</b>；请核对后点“保存背景”。large-v3 只负责语音转文字，字段是 AI 抽取的。禁改词需要你自己确认。</p>
+  {f'<details style="margin-top:10px"><summary class="muted">查看本次提取来源（{len(source_text)} 字）</summary><pre style="white-space:pre-wrap;line-height:1.7;font-size:13px">{_e(source_text[:6000])}</pre></details>' if source_text else ''}
+</div>
 <div class="card pad">
   <div class="card-head"><h2>面试背景</h2><span class="muted">只填关键词，不要贴整份简历</span></div>
   <form method="post" action="/memory">
@@ -651,5 +676,51 @@ def memory_page(
     <button class="btn small primary" type="submit">手动添加</button>
   </form>
   <div class="term-list">{term_list}</div>
-</div>"""
+</div>
+<script>
+(() => {{
+  const btn = document.getElementById("voice-start");
+  const status = document.getElementById("voice-status");
+  const form = document.getElementById("voice-submit");
+  const file = document.getElementById("voice-file");
+  if (!btn || !status || !form || !file) return;
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {{
+    btn.disabled = true;
+    status.textContent = "当前浏览器不支持直接录音，请用下面的上传语音";
+    return;
+  }}
+  let rec = null, stream = null, chunks = [], timer = null, started = 0;
+  const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(t => MediaRecorder.isTypeSupported?.(t)) || "";
+  const stop = () => {{
+    if (rec && rec.state !== "inactive") rec.stop();
+  }};
+  btn.addEventListener("click", async () => {{
+    if (rec && rec.state === "recording") {{ stop(); return; }}
+    try {{
+      stream = await navigator.mediaDevices.getUserMedia({{ audio: true }});
+      chunks = [];
+      rec = new MediaRecorder(stream, mime ? {{ mimeType: mime }} : undefined);
+      rec.ondataavailable = e => {{ if (e.data.size) chunks.push(e.data); }};
+      rec.onstop = () => {{
+        clearInterval(timer);
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(chunks, {{ type: rec.mimeType || "audio/webm" }});
+        const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+        const f = new File([blob], "memory." + ext, {{ type: blob.type }});
+        const dt = new DataTransfer(); dt.items.add(f); file.files = dt.files;
+        btn.disabled = true; status.textContent = "正在本地转写并让 AI 提取，请稍等…";
+        form.submit();
+      }};
+      rec.start();
+      started = Date.now();
+      btn.textContent = "停止并转文字";
+      status.textContent = "录音中… 再点一次停止";
+      timer = setInterval(() => {{ status.textContent = `录音中 ${{Math.floor((Date.now() - started) / 1000)}} 秒…`; }}, 1000);
+    }} catch (e) {{
+      status.textContent = "无法使用麦克风：" + (e.message || e.name);
+      if (stream) stream.getTracks().forEach(t => t.stop());
+    }}
+  }});
+}})();
+</script>"""
     return _shell("记忆与术语", body, "memory")

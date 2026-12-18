@@ -11,6 +11,27 @@ from pathlib import Path
 
 from . import config
 
+# 明确不能被当成“ASR 误写”自动启用的词对：要么两边都是合法术语/翻译/缩写，
+# 要么是用户已经指出的误判。它们不进入候选，必要时显示为 blocked。
+NEVER_TRUST = {
+    ("js", "ts"),
+    ("context precision", "上下文精度"),
+    ("倒数排名融合", "rrf融合"),
+    ("摩塔社区", "modelscope社区"),
+    ("enginetik", "nestjs"),
+    ("浪大模型", "langchain"),
+    ("c的", "code的"),
+    ("engineer的开发", "工程的开发"),
+    ("engineer", "agent"),
+    ("lead and act", "react"),
+    ("lukos", "recall"),
+    ("locale", "context precision"),
+}
+
+
+def never_trusted(wrong: str, right: str) -> bool:
+    return (str(wrong or "").strip().lower(), str(right or "").strip().lower()) in NEVER_TRUST
+
 
 def path(data_dir: str | Path | None = None) -> Path:
     return config.data_dir(data_dir) / "glossary.json"
@@ -138,6 +159,8 @@ def add_suggestions(
         wrong = str(raw.get("wrong") or raw.get("from") or "").strip()
         right = str(raw.get("right") or raw.get("to") or "").strip()
         if not wrong or not right or wrong.lower() == right.lower():
+            continue
+        if never_trusted(wrong, right):
             continue
         if len(wrong) < 2:
             # 单字词误改风险太高（例如“业→应用”），不进入候选词库。

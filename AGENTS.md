@@ -38,7 +38,7 @@ start.cmd
 | `interview_agent/reports.py` | 01–06 与跨场 Markdown 报告渲染 |
 | `interview_agent/db.py`、`store.py` | SQLite 索引、会话文件与元数据 |
 | `interview_agent/textutil.py`、`termfix.py`、`glossary.py` | 中文标点/空格、术语修正、词库候选 |
-| `interview_agent/profile.py` | 长期背景记忆（岗位、技术栈、项目、禁改词）与提示词上下文 |
+| `interview_agent/profile.py` | 长期背景记忆（岗位、技术栈、项目、禁改词）、从一段话/语音转写文本中 AI 抽取草稿，以及提示词上下文 |
 | `tests/` | 单元测试与路由工作流测试 |
 
 ## 硬规则

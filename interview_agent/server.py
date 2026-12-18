@@ -10,6 +10,7 @@ import json
 import mimetypes
 import queue
 import socket
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -28,8 +29,15 @@ from .llm import LLM, LLMError
 from .markdown_view import render_markdown
 from .mix_audio import mix_tracks
 from .pipeline import ingest
+from .transcribe import transcribe_file
 from .web_ui import INDEX_BODY, PAGE_CSS
 from .ui_theme import SPA_JS
+
+try:
+    from starlette.concurrency import run_in_threadpool
+except ImportError:  # pragma: no cover
+    async def run_in_threadpool(func, *args, **kwargs):  # type: ignore[misc]
+        return func(*args, **kwargs)
 
 JOB_Q: queue.Queue = queue.Queue()
 _LOCK = threading.Lock()
@@ -510,6 +518,16 @@ def create_app(data_dir: str | Path | None = None):
             linked = {row["id"] for row in db.list_interviews(conn)}
         return HTMLResponse(manage_ui.recordings_page(views, linked))
 
+    def _memory_terms() -> list[dict]:
+        return sorted(
+            glossary.entries(data_dir),
+            key=lambda item: (
+                0 if item.get("status") == "trusted" else 1 if item.get("status") == "blocked" else 2,
+                -int(item.get("count") or 0),
+                str(item.get("wrong") or ""),
+            ),
+        )
+
     @app.get("/memory", response_class=HTMLResponse)
     def memory_page(request: Request):
         message = ""
@@ -522,14 +540,7 @@ def create_app(data_dir: str | Path | None = None):
             message = "术语已删除。"
         if request.query_params.get("error"):
             error = str(request.query_params.get("error"))[:300]
-        entries = sorted(
-            glossary.entries(data_dir),
-            key=lambda item: (
-                0 if item.get("status") == "trusted" else 1 if item.get("status") == "blocked" else 2,
-                -int(item.get("count") or 0),
-                str(item.get("wrong") or ""),
-            ),
-        )
+        entries = _memory_terms()
         return HTMLResponse(
             manage_ui.memory_page(profile.load(data_dir), entries, message=message, error=error)
         )
@@ -539,6 +550,72 @@ def create_app(data_dir: str | Path | None = None):
         form = await request.form()
         profile.save(data_dir, profile.parse_form(form))
         return RedirectResponse("/memory?saved=1", status_code=303)
+
+    @app.post("/memory/extract")
+    async def memory_extract(request: Request):
+        form = await request.form()
+        text = str(form.get("text") or "").strip()
+        if not text:
+            return RedirectResponse("/memory?error=" + urllib.parse.quote("请先输入一段话"), status_code=303)
+        try:
+            draft = await run_in_threadpool(profile.extract_from_text, text)
+        except Exception as exc:  # noqa: BLE001
+            return RedirectResponse(
+                "/memory?error=" + urllib.parse.quote(f"AI 提取失败：{exc}"[:280]), status_code=303
+            )
+        return HTMLResponse(
+            manage_ui.memory_page(
+                draft,
+                _memory_terms(),
+                message="AI 已提取背景草稿，请逐项核对；确认后点“保存背景”。",
+                source_text=text,
+            )
+        )
+
+    @app.post("/memory/voice")
+    async def memory_voice(request: Request):
+        form = await request.form()
+        upload = form.get("audio")
+        if upload is None or not getattr(upload, "filename", ""):
+            return RedirectResponse("/memory?error=" + urllib.parse.quote("请先选择一段语音"), status_code=303)
+        suffix = Path(str(upload.filename)).suffix.lower() or ".m4a"
+        if suffix not in {".wav", ".m4a", ".mp3", ".aac", ".webm", ".ogg", ".flac"}:
+            return RedirectResponse("/memory?error=" + urllib.parse.quote("不支持的音频格式"), status_code=303)
+        blob = await upload.read()
+        if not blob:
+            return RedirectResponse("/memory?error=" + urllib.parse.quote("音频文件为空"), status_code=303)
+        if len(blob) > 40 * 1024 * 1024:
+            return RedirectResponse("/memory?error=" + urllib.parse.quote("音频太大，请上传 40MB 以内的片段"), status_code=303)
+        tmp_dir = config.data_dir(data_dir) / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix, dir=tmp_dir) as tmp:
+                tmp.write(blob)
+                tmp_path = Path(tmp.name)
+            result = await run_in_threadpool(transcribe_file, tmp_path)
+            text = " ".join(str(s.get("text") or "").strip() for s in result.get("segments", [])).strip()
+            if not text:
+                return RedirectResponse("/memory?error=" + urllib.parse.quote("没有识别到语音内容"), status_code=303)
+            draft = await run_in_threadpool(profile.extract_from_text, text)
+        except Exception as exc:  # noqa: BLE001
+            return RedirectResponse(
+                "/memory?error=" + urllib.parse.quote(f"语音提取失败：{exc}"[:280]), status_code=303
+            )
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return HTMLResponse(
+            manage_ui.memory_page(
+                draft,
+                _memory_terms(),
+                message="语音已由本地 large-v3 转成文字，并提取背景草稿；请核对后保存。",
+                source_text=text,
+            )
+        )
 
     @app.post("/memory/terms/add")
     async def memory_term_add(request: Request):

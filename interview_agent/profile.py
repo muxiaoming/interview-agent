@@ -81,6 +81,41 @@ def parse_form(form) -> dict:
     }
 
 
+EXTRACT_SYSTEM = """你是面试背景信息抽取助手。只从用户提供的一段话中提取明确说到的信息，不要猜测、不要补造经历、不要改写事实。
+返回严格 JSON，字段如下：
+{
+  "role_focus": "目标岗位方向；没提到就空字符串",
+  "stacks": ["明确提到的技术栈、工具、语言"],
+  "projects": ["明确提到的项目、业务、系统关键词"],
+  "terms": ["明确提到的专有名词、缩写、产品名、术语的正确写法"]
+}
+数组去重，只保留关键词，不要写整句；没有内容的数组返回 []。"""
+
+
+def extract_from_text(text: str, llm=None) -> dict:
+    """用 LLM 从一段自我介绍/简历片段中抽取背景草稿。
+
+    只返回草稿，不保存；调用方必须让用户核对后再调用 save。
+    """
+    source = str(text or "").strip()
+    if len(source) < 10:
+        raise ValueError("文本太短，至少输入一句话")
+    if llm is None:
+        from .llm import LLM
+
+        llm = LLM(enabled=True)
+    llm.require()
+    payload = llm.chat_json(EXTRACT_SYSTEM, source[:12000])
+    data = {
+        "role_focus": payload.get("role_focus", ""),
+        "stacks": payload.get("stacks", []),
+        "projects": payload.get("projects", []),
+        "terms": payload.get("terms", []),
+        "blocked": [],
+    }
+    return normalize(data)
+
+
 def _short(items: list[str], limit: int) -> str:
     return "、".join(items[:limit]) + ("…" if len(items) > limit else "")
 
